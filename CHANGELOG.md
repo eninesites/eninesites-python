@@ -101,6 +101,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- `site create --help` and `site configure --help` no longer say `--theme` defaults to
+  `bauhaus`. The CLI sends no theme when the flag is left out, and a site created without one
+  has no theme and shows unstyled; an agent that trusted the help built such a site.
+
 - `site restore` describes itself as restoring a .zip backup; its help repeated `site load`'s.
 
 - The SEO page commands work, as `python -m eninesites.seo`: the noun was `seo-page`, which

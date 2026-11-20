@@ -265,7 +265,9 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     )
     p_create.add_argument("--email", help="Contact email for your site")
     p_create.add_argument("--phone", help="Contact phone for your site")
-    p_create.add_argument("--theme", help="Theme for your site (default: bauhaus)")
+    p_create.add_argument(
+        "--theme", help="Theme for your site, by name from theme list"
+    )
     p_create.add_argument(
         "--plan",
         type=Path,
@@ -377,7 +379,9 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         metavar="COPYRIGHT",
         help="Footer copyright text for your site",
     )
-    p_configure.add_argument("--theme", help="Theme for your site (default: bauhaus)")
+    p_configure.add_argument(
+        "--theme", help="Theme for your site, by name from theme list"
+    )
     p_configure.add_argument("--colors-primary", help="Primary background color")
     p_configure.add_argument("--colors-secondary", help="Secondary background color")
     p_configure.add_argument("--colors-accent", help="Accent background color")

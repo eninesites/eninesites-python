@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+from eninesites.lib.jsonvalue import Json, JsonObject
+
 
 class SiteRow(TypedDict, total=False):
     """One site the caller can reach (``GET /api/v1/site/``)."""
@@ -106,3 +108,30 @@ class ProposeSite(TypedDict):
 
 class BuildSite(TypedDict):
     """What ``site build`` would return. It has no REST endpoint, so it never returns."""
+
+
+class GetSite(TypedDict):
+    """What ``site get`` returns: the site's configuration, ``GET .../configure/``.
+
+    The fields a person asks about first are lifted to the top: ``name`` and ``is_active``
+    from the server's ``site`` (``is_active`` false means the site is offline), and
+    ``title``, ``subtitle`` and ``copyright`` from its ``config``. ``config``, ``colors``,
+    ``design`` and ``style`` are the server's own sections, unchanged (each is null until
+    the site has one), so nothing the endpoint reports is lost.
+    """
+
+    domain: str
+    name: str
+    is_active: bool
+    subdomain: str | None
+    theme: str | None
+    title: str | None
+    subtitle: str | None
+    copyright: str | None
+    email: str | None
+    phone: str | None
+    address: Json
+    config: JsonObject | None
+    colors: JsonObject | None
+    design: JsonObject | None
+    style: JsonObject | None

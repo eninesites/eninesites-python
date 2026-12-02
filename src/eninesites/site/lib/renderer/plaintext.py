@@ -19,6 +19,7 @@ from ..results import (
     CreateSite,
     DeleteSite,
     DumpSite,
+    GetSite,
     ListSite,
     LoadSite,
     ProposeSite,
@@ -104,6 +105,29 @@ def print_propose(result: ProposeSite) -> None:
 def print_build(result: BuildSite) -> None:
     """``site build`` never returns (no REST endpoint); kept for the form."""
     text.record(result)
+
+
+def print_get(result: GetSite) -> None:
+    """``site get`` as text: who the site is, whether it is online, and its headings.
+
+    Colors, design tokens and custom CSS are long; ``--json`` shows them.
+    """
+    shown = {**result, "online": result["is_active"]}
+    text.record(
+        shown,
+        [
+            "domain",
+            "name",
+            "online",
+            "subdomain",
+            "theme",
+            "title",
+            "subtitle",
+            "copyright",
+            "email",
+            "phone",
+        ],
+    )
 
 
 def error(message: str) -> None:

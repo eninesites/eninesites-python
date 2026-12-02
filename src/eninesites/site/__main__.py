@@ -124,6 +124,8 @@ def _cmd_configure(args: argparse.Namespace) -> int:
         colors_secondary=args.colors_secondary,
         colors_accent=args.colors_accent,
         colors_body=args.colors_body,
+        name=args.name,
+        active=args.active,
         api_key=args.api_key,
         base_url=args.base_url,
         project_name=args.project_name,
@@ -190,6 +192,16 @@ def _cmd_build(args: argparse.Namespace) -> int:
     return json_renderer.show(args, result, plaintext.print_build)
 
 
+def _cmd_get(args: argparse.Namespace) -> int:
+    result = api.get_site(
+        domain=args.domain,
+        api_key=args.api_key,
+        base_url=args.base_url,
+        project_name=args.project_name,
+    )
+    return json_renderer.show(args, result, plaintext.print_get)
+
+
 def subcommands() -> list[tuple[str, str]]:
     """One (verb, summary) per verb: the one home of each verb's help text."""
     return [
@@ -243,6 +255,7 @@ def subcommands() -> list[tuple[str, str]]:
                 " `build_site_from_spec`"
             ),
         ),
+        ("get", "Show your site's name, whether it is online, its theme and headings"),
     ]
 
 
@@ -387,6 +400,13 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     p_configure.add_argument("--colors-accent", help="Accent background color")
     p_configure.add_argument("--colors-body", help="Page background color")
     p_configure.add_argument(
+        "--name", help="Name of the site, theme, artifact, tag or URL"
+    )
+    p_configure.add_argument(
+        "--active",
+        help="Put your site online (true) or take it offline (false); not on the free plan",
+    )
+    p_configure.add_argument(
         "--api-key", help="Your API key (overrides the stored one)"
     )
     p_configure.add_argument(
@@ -458,6 +478,19 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         "--proposal", help="Proposal to build the site from (chat only)"
     )
     p_build.set_defaults(func=_cmd_build)
+
+    p_get = sub.add_parser("get")
+    p_get.add_argument(
+        "--domain", help="Your site's domain (overrides the one set by site select)"
+    )
+    p_get.add_argument("--api-key", help="Your API key (overrides the stored one)")
+    p_get.add_argument(
+        "--base-url", help="Server to talk to (default: https://eninesites.com)"
+    )
+    p_get.add_argument(
+        "--project-name", help="Config profile to use (default: default)"
+    )
+    p_get.set_defaults(func=_cmd_get)
 
     for verb_parser in sub.choices.values():
         json_renderer.add_flag(verb_parser)

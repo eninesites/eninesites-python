@@ -20,18 +20,21 @@ import os
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from eninesites.errors import ApiError
 from eninesites.lib import dryrun
 from eninesites.lib.client import config, credentials
 from eninesites.lib.client.http import connect, filename_from
 from eninesites.lib.client.records import (
+    boolean,
     json_file,
     merged,
     not_over_rest,
     rows,
 )
 from eninesites.lib.dryrun import PlannedRequest, writes
+from eninesites.lib.jsonvalue import JsonObject
 
 from .lib.results import (
     BuildSite,
@@ -41,6 +44,7 @@ from .lib.results import (
     CreateSite,
     DeleteSite,
     DumpSite,
+    GetSite,
     ListSite,
     LoadSite,
     ProposeSite,
@@ -250,16 +254,21 @@ def configure_site(
     colors_secondary: str | None = None,
     colors_accent: str | None = None,
     colors_body: str | None = None,
+    name: str | None = None,
+    active: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
     project_name: str | None = None,
     path: Path | None = None,
     dry_run: bool = False,
 ) -> ConfigureSite | PlannedRequest:
-    """Update theme, config and colors: ``POST /api/v1/site/<d>/configure/``.
+    """Update theme, config, colors, name and online state: ``POST .../configure/``.
 
     ``--path`` is a JSON file holding an object in the endpoint's own shape (``theme``,
     ``config``, ``colors``, ``design``, ``style``, ``site``); the flags are laid over it.
+    ``--name`` renames the site (``site.name``) and ``--active false`` takes it offline
+    (``site.is_active``) without deleting it; the server refuses the switch (403) to an
+    editor and on the free plan.
     """
     body: dict[str, object] = {}
     if path is not None:
@@ -279,6 +288,7 @@ def configure_site(
         bg_accent=colors_accent,
         bg_body=colors_body,
     )
+    _section(body, "site", name=name, is_active=boolean(active, "--active"))
     if not body:
         raise ApiError("site configure: no configuration fields provided")
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
@@ -290,7 +300,7 @@ def configure_site(
     }
 
 
-def _section(body: dict[str, object], key: str, **fields: str | None) -> None:
+def _section(body: dict[str, object], key: str, **fields: str | bool | None) -> None:
     """Lay the given flags into one object of the request body, creating it if needed."""
     given = {k: v for k, v in fields.items() if v is not None}
     if not given:
@@ -407,6 +417,55 @@ NOT_OVER_REST: frozenset[str] = frozenset(
     {"delete", "check", "review", "propose", "build"}
 )
 
+
+def get_site(
+    *,
+    domain: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    project_name: str | None = None,
+) -> GetSite:
+    """The site's configuration: ``GET /api/v1/site/<d>/configure/``.
+
+    Its name, whether it is online (``is_active``), subdomain, theme, headings and contact
+    details, and the server's ``config``, ``colors``, ``design`` and ``style`` as sent.
+    """
+    client = connect(api_key, base_url, project_name, domain)
+    payload = client.json("GET", client.site_path("configure"))
+    data = payload if isinstance(payload, dict) else {}
+    raw_site = data.get("site")
+    site: dict[str, Any] = raw_site if isinstance(raw_site, dict) else {}
+    config_ = _object(data.get("config"))
+    headings = config_ or {}
+    return {
+        "domain": credentials.require_site(client.settings),
+        "name": str(site.get("name") or ""),
+        "is_active": site.get("is_active") is not False,
+        "subdomain": _text(site.get("subdomain")),
+        "theme": _text(data.get("theme")),
+        "title": _text(headings.get("title")),
+        "subtitle": _text(headings.get("subtitle")),
+        "copyright": _text(headings.get("copyright")),
+        "email": _text(site.get("email")),
+        "phone": _text(site.get("phone")),
+        "address": site.get("address"),
+        "config": config_,
+        "colors": _object(data.get("colors")),
+        "design": _object(data.get("design")),
+        "style": _object(data.get("style")),
+    }
+
+
+def _object(value: object) -> JsonObject | None:
+    """A JSON object the server sent, or None for null or anything else."""
+    return value if isinstance(value, dict) else None
+
+
+def _text(value: object) -> str | None:
+    """A text field the server sent, or None for null."""
+    return None if value is None else str(value)
+
+
 # CLI spelling -> the function it binds. A verb spelled like a keyword or a builtin
 # (`import`, `list`) is a key here rather than a function name; the lexicon reads this
 # literal to find each verb.
@@ -425,4 +484,5 @@ VERBS: dict[str, Callable[..., object]] = {
     "randomize-subdomain": randomize_subdomain_site,
     "propose": propose_site,
     "build": build_site,
+    "get": get_site,
 }

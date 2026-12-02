@@ -20,6 +20,12 @@ All notable changes to this project are documented in this file. The format is b
   value is sent to the target. Both send `--data` as given, and the server's 400 names any
   field it refuses.
 
+- `site configure --name` renames a site and `site configure --active true|false` puts it
+  online or takes it offline without deleting it (server API 5.5 and 5.6). The server
+  refuses the switch on the free plan and to an editor. `site get` shows a site's name,
+  whether it is online, its subdomain, theme, headings and contact details; `--json` adds
+  its colors, design tokens and custom CSS.
+
 - Every command waits out the API's per-minute rate limit instead of stopping. On a `429`
   with a `Retry-After` of at most 120 seconds the client sleeps that long and sends the call
   again, up to 5 times; the server refuses a limited call before doing anything and does not

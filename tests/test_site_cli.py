@@ -13,6 +13,7 @@ from typing import Any, Callable
 import pytest
 from conftest import FakeServer
 
+from eninesites.errors import ApiError
 from eninesites.lib import dryrun
 from eninesites.site import __main__ as cli
 from eninesites.site import api
@@ -38,6 +39,7 @@ SAMPLES: dict[str, dict[str, Any]] = {
     "randomize-subdomain": {},
     "propose": {},
     "build": {},
+    "get": {},
 }
 
 # Verbs with no REST endpoint: they refuse instead of returning.
@@ -52,6 +54,7 @@ ROUTES: dict[str, tuple[str, str]] = {
     "restore": ("POST", "/api/v1/site/example.com/"),
     "copy": ("POST", "/api/v1/site/example.com/copy/"),
     "configure": ("POST", "/api/v1/site/example.com/configure/"),
+    "get": ("GET", "/api/v1/site/example.com/configure/"),
     "randomize-subdomain": ("POST", "/api/v1/site/example.com/random-subdomain/"),
 }
 
@@ -112,7 +115,6 @@ def test_dump_saves_under_the_servers_file_name(server: FakeServer) -> None:
 # The server answers any other ``dl`` with a 400; yaml, csv and media were dropped (#165).
 @pytest.mark.parametrize("fmt", ["xml", "yaml", "csv", "media"])
 def test_dump_refuses_a_format_the_server_does_not_serve(fmt: str) -> None:
-    from eninesites.errors import ApiError  # pylint: disable=import-outside-toplevel
 
     with pytest.raises(ApiError, match="--format"):
         api.dump_site(format_=fmt)
@@ -121,7 +123,6 @@ def test_dump_refuses_a_format_the_server_does_not_serve(fmt: str) -> None:
 def test_load_sends_the_json_as_the_body_and_points_a_zip_at_restore(
     server: FakeServer,
 ) -> None:
-    from eninesites.errors import ApiError  # pylint: disable=import-outside-toplevel
 
     api.load_site(path=Path("site.json"))
     assert server.last.json() == {"content": []}
@@ -151,6 +152,70 @@ def test_configure_nests_flags_over_the_file(server: FakeServer) -> None:
     assert result == {"domain": "example.com", "updated": ["theme", "config"]}
 
 
+def test_configure_renames_the_site_and_takes_it_offline(server: FakeServer) -> None:
+    server.add("POST", "/api/v1/site/example.com/configure/", {"updated": ["site"]})
+    result = api.configure_site(name="Acme Studio", active="false")
+    assert server.last.json() == {"site": {"name": "Acme Studio", "is_active": False}}
+    assert result == {"domain": "example.com", "updated": ["site"]}
+    api.configure_site(active="true")
+    assert server.last.json() == {"site": {"is_active": True}}
+
+
+def test_configure_refuses_an_active_that_is_not_true_or_false(
+    server: FakeServer,
+) -> None:
+    with pytest.raises(ApiError, match="--active 'maybe': expected true or false"):
+        api.configure_site(active="maybe")
+    assert not server.calls
+
+
+def test_get_shows_the_name_online_state_and_the_servers_sections(
+    server: FakeServer,
+) -> None:
+    server.add(
+        "GET",
+        "/api/v1/site/example.com/configure/",
+        {
+            "site": {
+                "name": "Acme Studio",
+                "is_active": False,
+                "subdomain": "acme",
+                "email": "hi@acme.example",
+                "phone": None,
+                "address": {"addressLocality": "Pune"},
+            },
+            "config": {"title": "Acme", "subtitle": None, "copyright": "2026"},
+            "theme": "brut",
+            "colors": None,
+            "design": {"radius": "4px"},
+            "style": None,
+        },
+    )
+    result = api.get_site()
+    assert result["name"] == "Acme Studio" and result["is_active"] is False
+    assert (result["subdomain"], result["theme"]) == ("acme", "brut")
+    assert (result["title"], result["subtitle"], result["copyright"]) == (
+        "Acme",
+        None,
+        "2026",
+    )
+    assert result["address"] == {"addressLocality": "Pune"}
+    assert result["design"] == {"radius": "4px"} and result["colors"] is None
+
+
+def test_get_prints_offline_as_online_no(
+    server: FakeServer, run_cli: Callable[..., tuple[int, str, str]]
+) -> None:
+    server.add(
+        "GET",
+        "/api/v1/site/example.com/configure/",
+        {"site": {"name": "Acme", "is_active": False}, "config": None, "theme": None},
+    )
+    code, out, err = run_cli(cli.main, ["get"])
+    assert (code, err) == (0, "")
+    assert "online" in out and "no" in out.split("online", 1)[1].splitlines()[0]
+
+
 def test_select_checks_the_site_then_stores_it_for_later_commands(
     monkeypatch: pytest.MonkeyPatch, server: FakeServer
 ) -> None:
@@ -171,7 +236,6 @@ def test_select_checks_the_site_then_stores_it_for_later_commands(
 def test_select_refuses_a_site_the_server_rejects_and_saves_nothing(
     monkeypatch: pytest.MonkeyPatch, server: FakeServer, status: int, detail: str
 ) -> None:
-    from eninesites.errors import ApiError  # pylint: disable=import-outside-toplevel
     from eninesites.lib.client import config  # pylint: disable=import-outside-toplevel
 
     monkeypatch.delenv("ENINESITES_SITE")
@@ -188,7 +252,6 @@ def test_select_refuses_a_site_the_server_rejects_and_saves_nothing(
 
 
 def test_copy_needs_a_destination() -> None:
-    from eninesites.errors import ApiError  # pylint: disable=import-outside-toplevel
 
     with pytest.raises(ApiError, match="--to"):
         api.copy_site()

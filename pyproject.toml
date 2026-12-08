@@ -54,7 +54,11 @@ dev = [
     "pylint==4.0.9",
     "pylint-pytest",
     "mypy",
-    "pytest",
+    # Capped for pylint-pytest, which `make lint-tests` loads: it reads pytest's private
+    # FixtureManager._arg2fixturedefs, which 9.2.0 renamed to _arg2node2fixturedefs, so
+    # under 9.2 every test file is an `astroid-error` (pylint-pytest 1.1.9.post1 included).
+    # Lift the cap when a pylint-pytest release reads the new name, then run `make lint-tests`.
+    "pytest<9.2",
     "pytest-cov",
     "pip-audit",
     "import-linter",

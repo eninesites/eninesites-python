@@ -67,6 +67,7 @@ INPUT: dict[str, list[str]] = {
     "seo.update": ["--data", "seotitle.json"],
     "redirect.create": ["--data", "redirect.json"],
     "redirect.update": ["--data", "target.json"],
+    "redirect.cookie.replace": ["--data", "cookie.json"],
 }
 #: Write verbs that, against the fake server's empty answers, have nothing to change: the
 #: verb returns its ordinary result, dry run or not. Each is tested on its own below.
@@ -96,14 +97,14 @@ def not_available(node: ModuleType, verb: str) -> bool:
 
 
 def test_the_marked_verbs_are_the_write_rows() -> None:
-    """``dryrun.writes`` and ``surface.jsonl`` name the same 58 verbs: one cannot drift."""
+    """``dryrun.writes`` and ``surface.jsonl`` name the same 60 verbs: one cannot drift."""
     marked = set()
     for row in ROWS:
         node, argv = command(row)
         if dryrun.is_write(node.api.VERBS[argv[0]]):
             marked.add(row["id"])
     assert marked == {row["id"] for row in WRITES}
-    assert len(marked) == 58
+    assert len(marked) == 60
 
 
 @pytest.mark.parametrize("row", WRITES, ids=[row["id"] for row in WRITES])

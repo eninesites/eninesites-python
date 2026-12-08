@@ -19,7 +19,7 @@ same work runs from a script or a cron job as easily as by hand.
 - Sites: create, list, copy, configure, dump, load and restore
 - Content: artifacts and their roles, maps, tags, images, external URLs, design and AEO data
 - Tags, external URLs, URL maps, media and site users
-- Path redirects
+- Path redirects and the homepage cookie redirect
 - Themes and custom themes
 - The subscription plans you can create a site on
 - XEO audits and AEO JSON-LD inspection
@@ -203,6 +203,7 @@ and `media/original/`), a `create.sh` that builds the site from nothing with thi
 | `media` | delete, get, list, update, upload |
 | `plan` | list |
 | `redirect` | create, delete, get, list, update |
+| `redirect.cookie` | delete, get, replace |
 | `seo` | create, delete, get, list, update |
 | `site` | build, check, configure, copy, create, delete, dump, list, load, propose, randomize-subdomain, restore, review, select |
 | `tag` | create, delete, get, list, update |

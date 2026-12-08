@@ -15,8 +15,10 @@ All notable changes to this project are documented in this file. The format is b
 - `redirect list|create|get|update|delete`: a site's path redirects. A request to a path the
   site has no page for, or to anything under it, answers 302 to an https address on a
   subdomain of the site's domains. `create --data` takes `{"path": ..., "target": ...}`; a
-  blank `path` covers every path the site has no page for. `--data` is sent as given, and the
-  server's 400 names any field it refuses.
+  blank `path` covers every path the site has no page for. `redirect cookie get|replace|delete`
+  manages the one homepage cookie redirect: a visit to `/` carrying a cookie with an exact
+  value is sent to the target. Both send `--data` as given, and the server's 400 names any
+  field it refuses.
 
 - Every command waits out the API's per-minute rate limit instead of stopping. On a `429`
   with a `Retry-After` of at most 120 seconds the client sleeps that long and sends the call

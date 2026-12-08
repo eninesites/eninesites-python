@@ -47,6 +47,9 @@ SAMPLE_FILES: dict[str, bytes] = {
     "redirect.json": b'{"path": "academy", "target": "https://academy.example.com"}',
     "path.json": b'{"path": "academy"}',
     "target.json": b'{"target": "https://learn.example.com"}',
+    "cookie.json": (
+        b'{"cookie_name": "lang", "cookie_value": "hi", "target": "https://hi.example.com"}'
+    ),
     "theme.json": (
         b'{"domain": "example.com", "custom_theme": {"name": "mine", "parent": "bauhaus", '
         b'"templates": {"home.html": "<h1>hi</h1>"}}}'

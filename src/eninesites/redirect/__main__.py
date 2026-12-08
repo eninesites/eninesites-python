@@ -31,7 +31,9 @@ from eninesites.schema import returns
 
 def commands() -> list[tuple[str, str]]:
     """This node's sub-nouns, as (name, summary); its verbs are declared in subcommands()."""
-    return []
+    return [
+        ("cookie", "Send homepage visitors who carry a cookie to another address"),
+    ]
 
 
 def _print_commands() -> None:

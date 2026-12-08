@@ -47,6 +47,7 @@ def commands() -> list[tuple[str, str]]:
         ("aeo", "View the JSON-LD emitted by a page or the whole site"),
         ("seo", "SEO page management"),
         ("plan", "Subscription plans you can create a site on"),
+        ("redirect", "Send paths your site has no page for to another address"),
     ]
 
 

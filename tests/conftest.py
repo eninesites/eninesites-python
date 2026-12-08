@@ -44,6 +44,9 @@ SAMPLE_FILES: dict[str, bytes] = {
     "seotitle.json": b'{"page_title": "About"}',
     "filename.json": b'{"filename": "hero"}',
     "navbar.json": b'{"navbar": true}',
+    "redirect.json": b'{"path": "academy", "target": "https://academy.example.com"}',
+    "path.json": b'{"path": "academy"}',
+    "target.json": b'{"target": "https://learn.example.com"}',
     "theme.json": (
         b'{"domain": "example.com", "custom_theme": {"name": "mine", "parent": "bauhaus", '
         b'"templates": {"home.html": "<h1>hi</h1>"}}}'

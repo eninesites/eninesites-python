@@ -12,6 +12,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- `redirect list|create|get|update|delete`: a site's path redirects. A request to a path the
+  site has no page for, or to anything under it, answers 302 to an https address on a
+  subdomain of the site's domains. `create --data` takes `{"path": ..., "target": ...}`; a
+  blank `path` covers every path the site has no page for. `--data` is sent as given, and the
+  server's 400 names any field it refuses.
+
 - Every command waits out the API's per-minute rate limit instead of stopping. On a `429`
   with a `Retry-After` of at most 120 seconds the client sleeps that long and sends the call
   again, up to 5 times; the server refuses a limited call before doing anything and does not

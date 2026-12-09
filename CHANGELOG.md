@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file. The format is b
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## 0.2.0 - 2026-12-09
 
 ### Added
 
@@ -138,6 +138,49 @@ All notable changes to this project are documented in this file. The format is b
 
 - `--id`, `--format` and `--copyright` show as `ID`, `FORMAT` and `COPYRIGHT` in usage instead
   of `ID_`, `FORMAT_` and `COPYRIGHT_`.
+
+### Added
+
+- feat(cli): make every command usable by an agent (e3ada06)
+- feat(cli)!: remove the page and chat nouns (abb9a5e)
+- feat(cli)!: remove the flags no REST endpoint takes (ba9f9bd)
+- feat(theme): let theme custom import leave the live theme alone (4049ec2)
+- feat(site)!: match site load, restore and dump to API 2.2.0 (c14f007)
+- feat(plan): add plan list for the plans a site can be created on (dc2f46c)
+- feat(url): find the saved URL a web address already is (09933e9)
+- feat(artifact): add artifact.url for an item's external URLs (ebc417b)
+- feat(theme): add theme custom delete (c77e8de)
+- feat(user): add user remove (db12369)
+- feat(artifact): place and move an artifact's gallery images (b5b8e88)
+- feat(cli): add login --browser, the MCP connector's OAuth login (9e71915)
+- feat(cli): wait out a 429 and send the request again (70bd392)
+- feat(cli)!: make browser login the default, keys need --with-token (1df26e6)
+- feat(redirect): add redirect list, create, get, update and delete (251ada0)
+- feat(redirect): add redirect cookie get, replace and delete (954d720)
+- feat(site): add site get, and --name and --active to site configure (a8df10f)
+- feat(cli): add the eninesites command and report read-only logins (f9c2e3c)
+- feat(cli): spell every command the way the eninesites command was typed (4015675)
+
+### Changed
+
+- chore: apply racecar standards, synced to racecar 4f4a72b6 (ec80f02)
+- build: cap pytest below 9.2 so the test lint stops crashing (c2b6f4d)
+- chore: sync racecar's check scripts to 153e25ab (3738950)
+
+### Fixed
+
+- fix(theme): say theme custom import keeps the live theme by default (6785f36)
+- fix(cli): revoke a browser login at /o/revoke_token/ (9fd6874)
+- fix(cli): drop the false bauhaus default from --theme help (333ed5d)
+
+### Documentation
+
+- docs(cli): give every noun, verb and flag real help text (9b4a439)
+- docs(cli): describe site restore as restoring a backup (2607173)
+- docs(site): say site create makes up a domain on any plan (c72fbaa)
+- docs: point the README and AGENTS.md to the examples repository (f5c02c1)
+- docs: describe eninesites-examples as the sample sites (137d594)
+- docs: name the API in code comments, not the server's source (2406375)
 
 ## 0.1.0 - 2026-10-05
 

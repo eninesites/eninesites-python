@@ -1,9 +1,8 @@
 """Every lexicon verb's text view, rendered from the record the verb returns.
 
-The one home of what a person reads. `scripts/lexicon.py` and `python -m racecar.lexicon`
-both call a verb for its record and hand the record here, so the two routes print the same
-lines because only this module prints them. `--json` prints the record itself; nothing here
-computes, so every number a line shows is already in that record.
+`scripts/lexicon.py` and `python -m racecar.lexicon` both call a verb for its record and hand
+the record here; only this module prints. `--json` prints the record itself. Nothing here
+computes: every number a line shows is already in the record.
 
 Complexity: O(n) in the record's rows
 """
@@ -74,7 +73,7 @@ def _cell(declared: int, found: int | None) -> str:
     """One `count marker` cell, five columns wide, the marker last.
 
     `=` matches the lexicon, `>` carries more, `<` carries less, and `-` means the route does
-    not exist here. The dash sits in the MARKER column, so every verdict reads down one edge.
+    not exist here.
     """
     if found is None:
         return "      -"[-5:]
@@ -107,7 +106,7 @@ def coverage(nouns: list[dict[str, Any]], selected: list[str]) -> str:
                 f" {row['params']:>15} | {cells[2]} {cells[3]}"
             ).rstrip()
         )
-    # Below the table: a legend above it is read before there is anything to read it against.
+    # The legend goes below the table.
     lines += [
         "",
         "  bin  scripts/<noun>.py      cli  python -m <pkg>.<noun>",

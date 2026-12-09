@@ -2,9 +2,7 @@
 
 A package's `lib/error/_schema.py` is a copy of `scripts/error.json`, made by `surface
 upgrade`. Sync replaces racecar's files in `.racecar/` but cannot write the package, so after
-a sync the two can disagree. Both sync paths ask this module, so the answer and its wording
-have one home. Only sync asks: it is the moment the repo chose to take racecar's changes. No
-check reports it, because a repo is not required to keep up with racecar.
+a sync the two can disagree. Only sync asks; no check reports it.
 
 The package is read, never imported: `_schema.py` is parsed and its `SCHEMA` literal
 evaluated, so a package that does not import still gets an answer. The reference is the
@@ -35,8 +33,8 @@ _FIX = "Run `python3 .racecar/scripts/surface.py upgrade --surface cli`."
 def _replace(error_dir: Path) -> str:
     """The command that puts the delivered modules over a stale or unreadable copy.
 
-    `upgrade` writes only a missing file, and racecar never rewrites one in a package, so
-    replacing a copy that is there is the owner's command to run, printed whole.
+    `upgrade` writes only a missing file, so replacing a copy is the owner's command, printed
+    whole.
     """
     return (
         "Replace it with the delivered copy: `cp .racecar/scripts/lib/shared/error/"

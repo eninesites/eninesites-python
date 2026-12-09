@@ -1,39 +1,22 @@
 #!/usr/bin/env python3
 """Mechanical check: every markdown doc is reachable from the resolver chain.
 
-Reference-driven placement (`doc-coherence/README.md`, "Documentation placement"):
-a doc is correctly placed when a resolver reaches it, not when its filename matches
-a fixed allowlist. The README of a directory is that directory's manifest; the root
-`README.md` and the agent-instruction files (`AGENTS.md`, and the `CLAUDE.md` that
-imports it) are the entry resolvers. This check builds the resolver
-graph over the repo's markdown, seeds it with those roots, and flags any doc
-nothing in the chain reaches — an orphan no reader can navigate to. That is the one
-mechanical thing that keeps the resolver honest: a doc you forget to register fails
-the gate instead of rotting unreferenced.
+Reference-driven placement (`doc-coherence/README.md`, "Documentation placement"): a doc
+is placed when a resolver reaches it. The entry resolvers are the root `README.md`, the
+agent-instruction files (`AGENTS.md`, and the `CLAUDE.md` that imports it), and every
+`SKILL.md`. Any doc nothing in the chain reaches is an orphan.
 
-Two edge kinds count, because a repo has two ways to declare where a doc hangs:
+Two edge kinds count:
 
   - a markdown link from a doc already reachable (README-as-manifest), and
   - a `pnode` frontmatter edge (DOC_GRAPH.md) from a reachable parent to this doc.
-    The parse is `check_doc_graph.graph_edges`, so the edge has one definition.
+    The parse is `check_doc_graph.graph_edges`.
 
-The second is what a `docs/` tree normally uses: a generated file (a verb node)
-declares its parent rather than waiting for a hand-written link, and a hand-written
-`docs/ARCHITECTURE.md` declares `pnode: [../README.md]`. Either way the rule is the
-same everywhere in the repo — every doc resolves back to the root README, directly
-or through a chain. `docs/` is not exempt and is not an overflow area; it is a
-normal part of the surface whose docs are usually registered by `pnode`.
+The rule holds everywhere, `docs/` included. There is no list of allowed filenames.
 
-No fixed taxonomy: there is no hardcoded list of allowed filenames or required
-sections. Extra docs are welcome — the required-docs manifest
-(`docs-orchestrator/ORCHESTRATION.md`) is a floor, never a ceiling. A repo declares
-what its docs are by registering them.
-
-Scope: markdown only; build/config files are out of scope. The llm-summary briefs
-under `docs/summary/` are exempt — a generated artifact with its own frontmatter
-schema and lifecycle, excluded from the doc graph for the same reason. Hidden
-directories and `[tool.pylint.MASTER].ignore-paths` are skipped, same as check_docs.
-Nothing here is repo-specific; the repo root is discovered at runtime.
+Scope: markdown only. The llm-summary briefs under `docs/summary/` are exempt, as in the
+doc graph. Hidden directories and `[tool.pylint.MASTER].ignore-paths` are skipped, same as
+check_docs.
 
 Exit 0 if clean, 1 if any orphan (or an agent-instruction file without a sibling
 README.md) is found.
@@ -56,24 +39,14 @@ from lib.shared._agent_docs import AGENT_DOC_NAMES
 from lib.shared._files import is_hidden_path, repo_files
 from lib.shared._root import find_repo_root
 
-# Entry points: reachability is seeded from these. README.md is the human resolver
-# and the agent-instruction file (AGENTS.md, which CLAUDE.md imports) is the agent
-# baseline/resolver (force-loaded), both at the repo root.
-# BOTH names seed, not just the primary: a repo where one points at the other has two
-# real entry points, and seeding only the winner would orphan the pointer.
-# SKILL.md is an entry point at ANY level — the harness invokes it as a slash
-# command, so it is reached by invocation, not by a README link, and it pulls in its
-# own content (its "Load <doc>" line). A doc is legitimately placed when the chain
-# from one of these reaches it.
+# Entry points: README.md and every agent-instruction name at the repo root (all seed, so
+# a pointer file is not orphaned), and SKILL.md at any level, which the harness invokes.
 ROOT_SEED_NAMES = ("README.md", *AGENT_DOC_NAMES)
 SEED_ANYWHERE = "SKILL.md"
 
-# Exempt from reachability: the llm-summary briefs. They are generated single-file
-# packages with their own frontmatter schema, and check_doc_graph excludes them from
-# the doc graph for the same reason (its EXCLUDED_PATHS).
+# Exempt from reachability: the llm-summary briefs (as in check_doc_graph's EXCLUDED_PATHS).
 EXEMPT_PREFIXES = (Path("docs/summary"),)
 
-# Inline markdown link target: the `(path)` of `[text](path)`.
 REPO_ROOT = find_repo_root()
 
 # Same ignore-paths check_docs honors, so one declaration scopes out a data/ tree.
@@ -134,11 +107,7 @@ def _resolve(md_path: Path, ref: str) -> Path | None:
 
 
 def _pnode_edges(md_path: Path, text: str) -> list[tuple[Path, Path]]:
-    """Declared parent -> this doc edges, from the doc's `pnode` frontmatter.
-
-    The reverse of what the doc graph stores: `pnode` names the parent, and
-    reachability walks downward, so each declared parent gains an edge to this child.
-    """
+    """Declared parent -> this doc edges, from the doc's `pnode` frontmatter."""
     pnode, _ = graph_edges(text)
     child = md_path.relative_to(REPO_ROOT)
     parents = (_resolve(md_path, ref) for ref in pnode or ())
@@ -148,12 +117,8 @@ def _pnode_edges(md_path: Path, text: str) -> list[tuple[Path, Path]]:
 def _reachable(md_files: list[Path]) -> set[Path]:
     """The set of repo-relative docs reachable from the seed entry points.
 
-    Each file is read once and the text handed to both `_md_link_targets` and
-    `_pnode_edges`, since both readers want the same bytes.
-
-    The walk below (`stack` + `seen`) is textbook multi-source DFS reachability:
-    push every seed, pop-mark-expand until the stack empties. A doc absent from
-    `seen` afterward is unreachable -- the graph-theoretic definition of an orphan.
+    Each file is read once. Multi-source DFS from every seed; a doc absent from the result
+    is an orphan.
     """
     texts = {p: p.read_text(encoding="utf-8") for p in md_files}
     graph = {p.relative_to(REPO_ROOT): _md_link_targets(p, texts[p]) for p in md_files}
@@ -199,9 +164,7 @@ def check_placement() -> list[Finding]:
             )
         )
 
-    # An agent-instruction file still requires a sibling README.md: agent context does
-    # not stand without a human landing (the README/agent-doc pair, not a filename
-    # allowlist).
+    # An agent-instruction file requires a sibling README.md.
     for doc in sorted(agent_docs):
         if not (doc.parent / "README.md").is_file():
             findings.append(

@@ -1,35 +1,24 @@
 #!/usr/bin/env python3
 """Enforce arch-python/PYTHON.md §2's one permitted deferred import.
 
-PYTHON.md forbids a deferred import — one below module scope — wherever it could
-conceal a cycle or a direction violation, and permits exactly one shape: an
-import inside the dispatch of a `__main__.py`. A group entry point that imports
-its verb modules at module scope resolves the union of every verb's dependency
-closure before argparse has looked at `argv`, so `--help`, a bare invocation and
-every usage error pay that union and dispatch nothing.
+PYTHON.md forbids a deferred import (one below module scope) except inside the dispatch of
+a `__main__.py`, so `--help`, a bare invocation and usage errors do not load every verb's
+dependencies.
 
-This script grades the SHAPE of that exception, so it is enforced rather than
-trusted. It reads `__main__.py` files ONLY and skips every other path it is
-handed: outside an entry point the rule is unchanged and pylint's
-`import-outside-toplevel` is its gate. Inside one, `racecar.mk` relaxes that
-pylint message for the whole file class, and what follows is what takes its
-place — narrower than the message it replaces, not wider:
+This script checks the shape of that exception. It reads `__main__.py` files only and skips
+every other path; elsewhere pylint's `import-outside-toplevel` applies. `racecar.mk` relaxes
+that pylint message for `__main__.py`, and these rules replace it:
 
   * the import's enclosing scope is exactly one function, defined at module
     level. A method, a nested function, or a class body is not dispatch;
   * that function is not one of the pure data functions the CLI contract
     declares (`commands`, `subcommands`, `parser`, `pipeline`) nor the listing
-    helper `_print_commands` — those describe the node and must stay callable
-    without loading a verb, which is the property the audit and the doc
-    generator both depend on;
+    helper `_print_commands`; those must stay callable without loading a verb;
   * the import is not an upward relative one (`from .. import ...`), which
     PYTHON.md §3 forbids in a `__main__.py` at any position.
 
-What this script does NOT check is the edge itself, because nothing here has to:
-`import-linter` builds its graph from the module AST, so a deferred import is an
-edge at its own line number and every acyclicity and layer contract grades it
-exactly as it would the top-level form. Deferring changes when a module is
-loaded, never whether the edge is allowed.
+The edge itself is checked by `import-linter`, which sees a deferred import as an edge like
+any other.
 
 Usage (invoked by `make arch`):
     python scripts/check_deferred_imports.py <file> [<file> ...]
@@ -57,21 +46,9 @@ DECLARATIONS = frozenset(
 def _scopes(tree: ast.Module) -> list[tuple[ast.stmt, list[str]]]:
     """Return every import in `tree`, paired with its enclosing scope names.
 
-    A scope is a function, an async function, or a class body — the three things
-    that put an import below module level. The list is outermost-first and empty
-    for a module-level import.
-
-    `walk` is a hand-rolled AST visitor: a pre-order depth-first traversal over
-    `iter_child_nodes`, the same traversal `ast.NodeVisitor.generic_visit` performs
-    internally -- though not its dispatch mechanism, which resolves a `visit_<Type>`
-    method by name rather than the `isinstance` cascade below. It is inlined rather
-    than subclassed here so the scope stack can be threaded through the recursion as
-    an argument instead of held on `self`.
-
-    `stack` is a scope stack / symbol-table stack: an explicit chain of enclosing
-    scopes passed down the recursion (accumulator-passing style) rather than held as
-    mutable state, the standard compiler-construction technique for resolving lexical
-    nesting during a tree walk (Aho, Sethi & Ullman).
+    A scope is a function, an async function, or a class body. The list is outermost-first
+    and empty for a module-level import. `walk` is a pre-order depth-first traversal that
+    passes the scope stack down as an argument.
     """
     found: list[tuple[ast.stmt, list[str]]] = []
 

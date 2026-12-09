@@ -1,9 +1,7 @@
-"""The `check` verb: gate a corpus's tier shape against the topology it declares.
+"""The `check` verb: check a corpus's tier shape against the topology it declares.
 
-Part of `lib.topology`; `scripts/topology.py` parses the command line and calls `main`. The
-declaration, the walk and the grade are `_walk`'s, whose `check` returns the graph and its
-errors; this verb resolves the default declaration, and `renderer.text` is how the record
-reads. A tier shape either holds or does not, so this one answers 0 clean / 1 any error.
+`scripts/topology.py` parses the command line and calls `main`. `_walk.check` does the grade;
+this verb resolves the default declaration and `renderer.text` renders the record.
 
 Exit: 0 the tier shape holds, 1 any error.
 
@@ -47,7 +45,7 @@ def main(
     *,
     as_json: bool = False,
 ) -> int:
-    """Gate the tier shape and print the record, as text or as JSON; 0 clean, 1 any error."""
+    """Check the tier shape and print the record, as text or as JSON; 0 clean, 1 any error."""
     record = run(data, meta, domains)
     code = 1 if record["errors"] else 0
     if as_json:

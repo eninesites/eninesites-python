@@ -1,12 +1,7 @@
 """Which files are tests, per language, by each runner's own naming rule.
 
-One home, because two checkers ask: `check_red.py` (does a changed test fail without its
-fix) and `check_test_isolation.py` (does a test touch the user's real state). If each kept
-its own patterns, the two could disagree about what a test file is.
-
-A language gets a row when racecar has a reason to read its tests, not ahead of one. Each
-row is the runner's own rule, so a repo that keeps its tests somewhere unusual is still
-covered: the question is the file name the runner looks for, not a directory.
+Read by `check_red.py` and `check_test_isolation.py`. Each row is the runner's own rule: the
+file name the runner looks for, not a directory.
 
 Complexity: O(g) in globs per path.
 """

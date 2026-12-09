@@ -1,13 +1,10 @@
-"""Gate a graph: the superset of `racecar.graph.topology check` (shape — containment,
-acyclicity) and `racecar.graph.ontology check` (types — declared kinds, required
-fields, and every OTHER declared relation's actual usage — `ONTOLOGY.md` §"Relations
-are declared, not just containment"). Reachable on its own as `racecar.graph check`
-because most callers want all three questions answered at once; each half stays
-independently reachable because a graph's shape can be well-formed while its types
-are not, and the reverse.
+"""Check a graph: `racecar.graph.topology check` (shape: containment, acyclicity) plus
+`racecar.graph.ontology check` (types: declared kinds, required fields, and each declared
+relation's usage, `ONTOLOGY.md` §"Relations are declared, not just containment").
+Reachable as `racecar.graph check`; each half stays reachable on its own.
 
 Part of `lib.graph`; `scripts/graph.py` parses the command line and calls `main`. `run` is
-the gate and returns its record; `renderer.text` is how the record reads.
+the check and returns its record; `renderer.text` is how the record reads.
 
 Exit: 0 clean, 1 any error from any part.
 
@@ -42,20 +39,11 @@ META_ROOT = ROOT / "architecture"
 def _ontology_findings(
     data: pathlib.Path, meta: pathlib.Path, topology_meta: pathlib.Path
 ) -> list[str]:
-    """Gate every node in `data` against `meta`'s own declared ontology.
+    """Check every node in `data` against `meta`'s own declared ontology.
 
-    `topology_meta` is separate from `meta` on purpose: walking `data` to find
-    its declared nodes (`lib.topology._walk.load`) needs the TOPOLOGY declaration
-    (root discovery, tier depth), not the ontology one — the two `--meta`
-    halves `racecar.graph check` reads (`meta/ontology`, `meta/topology`)
-    answer different questions and neither substitutes for the other here.
-
-    Absent is a legitimate state (`racecar.graph.ontology.lib._verbs`'s own
-    policy for a corpus with no declared ontology) — a `meta` with no declared
-    ontology returns no findings at all rather than refusing to gate structure.
-    Declared but cyclic is a real error: an ontology whose own `depends_on`
-    graph is not a DAG fails every node it would otherwise have gated, because
-    there is no principled way to pick which half of a cycle is authoritative.
+    `topology_meta` locates the declared nodes (`lib.topology._walk.load`); `meta` holds
+    the ontology. No declared ontology returns no findings. A `depends_on` cycle returns
+    one error and checks no node.
     """
     spec = load_ontology(meta)
     if not spec or not spec.get("kinds"):
@@ -112,16 +100,10 @@ def _is_stub(doc: _markdown.Document) -> bool:
 
 
 def _principles_findings(tax: pathlib.Path) -> list[str]:
-    """A STATED PRINCIPLE MUST BE DESCRIBED, and a described one must be stated.
+    """A stated principle must be described, and a described one must be stated.
 
-    **Racecar's own rule, so it lives in racecar's own gate.** It matches directories named
-    `[PR]NN-<name>` and cross-references `### P-NN.` headings in `PRINCIPLES.md` — both of
-    them racecar's filing convention rather than anything a topology declares. In an
-    adopter `tax / "PRINCIPLES.md"` is not there. `scripts/topology.py` carries what a
-    topology DECLARES; this is not that.
-
-    A tree with no `PRINCIPLES.md` is skipped rather than having every root directory flagged
-    as undescribed against an index that does not exist.
+    Racecar's own filing convention: directories named `[PR]NN-<name>` against `### P-NN.`
+    headings in `PRINCIPLES.md`. A tree with no `PRINCIPLES.md` is skipped.
     """
     errors: list[str] = []
     by_id: dict[str, str] = {}
@@ -153,9 +135,7 @@ def _principles_findings(tax: pathlib.Path) -> list[str]:
         )
     for pid in sorted(set(by_id) & stated):
         name = by_id[pid]
-        # A stub is a bare `## Notes` and a TODO. The floor is deliberately low -- this
-        # check is here to catch an EMPTY root, not to grade prose, which is not a
-        # checker's business (R-03).
+        # A stub is a bare `## Notes` and a TODO; prose is not graded (R-03).
         if _is_stub(_markdown.read(tax / name / "README.md")):
             errors.append(f"{name}: stated but not described — README.md is a stub")
     return errors
@@ -164,17 +144,12 @@ def _principles_findings(tax: pathlib.Path) -> list[str]:
 def run(
     data: pathlib.Path | None = None, meta: pathlib.Path | None = None
 ) -> dict[str, Any]:
-    """Gate the graph at `data` (racecar's own `architecture/` absent one), against
+    """Check the graph at `data` (racecar's own `architecture/` absent one), against
     `meta`'s declared topology + ontology (`meta` absent defaults to `data`).
 
-    `meta` here is the corpus's overall meta home, one level up from either
-    declaration -- `racecar.graph check`'s one `--meta` covers both halves, so it
-    reads `meta/topology/` and `meta/ontology/` itself rather than making the
-    caller pass two paths. `racecar.graph.ontology`/`racecar.graph.topology`, run
-    standalone, take `--meta` pointing directly AT their own declaration's
-    directory instead -- same split, one level apart, because a composite verb
-    and its two independently-reachable halves take the argument at different
-    scopes on purpose.
+    `meta` is the corpus's meta home: this reads `meta/topology/` and `meta/ontology/`.
+    The standalone `racecar.graph.ontology` / `racecar.graph.topology` take `--meta`
+    pointing at their own declaration's directory instead.
 
     The record: `errors` from every part; `shadowed`, `[kind, loser]` for each kind more
     than one joined corpus declares; `contains`, each walked node's parent id (None for a
@@ -195,10 +170,7 @@ def run(
         relation_findings(tax, meta_root / "ontology", meta_root / "topology")
     )
 
-    # Which of the joined corpora each kind was read FROM, where more than one declares
-    # it. A repo is ALLOWED to restate a kind the delivered corpus also declares -- that
-    # is how it narrows one -- so this is not a finding. It is reported because a silent
-    # winner is indistinguishable from a reader that found the other file.
+    # Kinds declared in more than one joined corpus, and the copy that lost. Not a finding.
     shadowed = [
         [kind, str(loser)]
         for kind, loser in sorted(ontology_shadowed(meta_root / "ontology").items())
@@ -220,7 +192,7 @@ def run(
 
 
 def _show(data: pathlib.Path | None, meta: pathlib.Path | None) -> int:
-    """Run the gate and print its record as text; 0 clean, 1 any error."""
+    """Run the check and print its record as text; 0 clean, 1 any error."""
     try:
         record = run(data, meta)
     except NotADirectoryError as err:
@@ -236,7 +208,7 @@ def main(
     *,
     as_json: bool = False,
 ) -> int:
-    """Gate the graph and print the verdict; under `as_json` the text goes to stderr and
+    """Check the graph and print the verdict; under `as_json` the text goes to stderr and
     stdout carries the exit code, the result this verb declares."""
     return run_json(as_json, lambda: _show(data, meta))
 

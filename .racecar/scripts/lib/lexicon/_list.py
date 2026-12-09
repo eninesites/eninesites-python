@@ -23,12 +23,10 @@ def run(
 ) -> list[dict[str, Any]]:
     """`[{domain, noun, verb, params}, ...]`, or with `kind` the words of those kinds.
 
-    Built from `listing()`, which every other surface also prints: two functions answering
-    "what rows are there" is how they come to disagree. Bare `list` is the commands a
-    surface carries; `--kind` is a different question -- every node of those kinds,
-    including the meaning nodes that address no command -- so `--kind verb` returns MORE
-    rows than bare `list`, and both counts are right. Raises `LexiconError` on a kind the
-    lexicon does not declare.
+    Built from `listing()`, which every other surface also prints. Bare `list` is the
+    commands a surface carries; `--kind` is every node of those kinds, including meaning
+    nodes that address no command, so `--kind verb` can return more rows. Raises
+    `LexiconError` on a kind the lexicon does not declare.
     """
     if not kind:
         return listing(lexicon, selected)

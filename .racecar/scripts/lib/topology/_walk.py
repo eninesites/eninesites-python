@@ -1,72 +1,32 @@
-"""Declare, walk by, and GRADE a corpus's topology — the tier shape a graph's containment
+"""Declare, walk by, and grade a corpus's topology: the tier shape a graph's containment
 follows, orthogonal to its ontology (the type system). See `TOPOLOGY.md`.
 
-**THIS IS THE IMPLEMENTATION, AND IT IS DELIVERED**, as `lib/topology/` beside
-`scripts/topology.py`, the command line over it. It lands in an adopter's
-`.racecar/scripts/` and runs there with no racecar installed, so it imports only what is
-delivered with it -- `lib.lexicon._corpora.home_directories` for the corpus join and
-`lib.shared._root` for the repo root. `racecar.graph.topology.lib._verbs` is a
-wrapper that delegates here; the dependency runs library-wraps-delivered, never the reverse.
+Delivered as `lib/topology/` and run in an adopter's `.racecar/scripts/` with no racecar
+installed, so it imports only delivered modules (`lib.lexicon._corpora`, `lib.shared._root`).
+`racecar.graph.topology.lib._verbs` wraps this module; never the reverse.
 
-It is delivered because racecar DELIVERS a topology
-(`docs/rc_lexicon/topology/`, landing at `.racecar/docs/lexicon/topology/`) whose two tier
-nodes are read as data: an adopter who receives the tiers receives what acts on them.
+The verbs match `lib.ontology._kinds`: `load_topology_spec` reads the declaration,
+`check(data, meta, domains)` grades a corpus, `relation_findings`/`structural_findings` return
+findings, and `_partition_of` and `project` cut one projection out of a partitioned corpus.
 
-**This module and `lib.ontology._kinds` carry the same verbs.** `load_ontology`/
-`load_topology_spec` read the declaration; `check(data, meta, domains)` grades a corpus
-against it;
-`relation_findings`/`structural_findings` return the findings a caller composes;
-`_partition_of` and `project` cut one projection out of a partitioned corpus. The two
-declarations are orthogonal in what they SAY and do genuinely different work inside those
-names, and that is exactly why the names match: a reader who has learnt one engine should
-not have to learn where the other one keeps the same verb.
-
-Where `ontology.yaml` says what KIND a node is and what it must carry, `topology.yaml`
-says WHERE a node subtree is rooted and how deep it may nest:
+`topology.yaml` says where a node subtree is rooted and how deep it may nest:
 
     name: architecture
     root_pattern: '^(?P<id>[PR]\\d\\d)-[a-z]+$'
     tiers: [rule, group, setting]
 
-`root_pattern` answers root DISCOVERY — which top-level directories are node-subtree
-roots at all. `tiers` is the depth bound: a tree this shape may nest at most
-`len(tiers)` levels deep. Neither says anything about what KIND a node at a given tier
-is. A node's tier position and its declared `kind:` are read independently;
-nothing here infers one from the other.
+`root_pattern` selects which top-level directories are node-subtree roots. `tiers` bounds the
+depth at `len(tiers)` levels. A node's tier position and its declared `kind:` are read
+independently.
 
-**A topology is a graph or a document, never both**, the same split `ontology/_verbs`
-makes one axis over. One home either way, `<meta>/topology/`; what is inside decides
-which. An index alone — its own `tiers:` list, the shape above — is the document. That
-index with `<tier>.md` nodes beside it, each declaring its own `name:` and `carrier:`,
-is the graph, and each tier then has somewhere to argue its own shape.
+A topology lives at `<meta>/topology/` as a document or a graph. An index with its own `tiers:`
+list is the document. The index with `<tier>.md` nodes beside it, each declaring `name:` and
+`carrier:`, is the graph; each tier's `pnode` is its place in the chain (the first tier's is the
+index, each later one's is the tier above). `load_topology_spec` assembles the same `tiers:` list
+from either shape.
 
-The order is the part a directory cannot say for itself, so **a tier's `pnode` is its
-place in the chain**: the first tier takes its `pnode` from the index and each later one
-from the tier above it. A tier contains the next one, so containment and order are one
-fact rather than two free to disagree. `load_topology_spec` assembles the same `tiers:`
-list the document spells by hand — a bare name for an ordinary `carrier: dir` tier, a
-`{name, carrier}` row otherwise — so `resolve` never learns which shape it read.
-
-Absent is a legitimate state, same policy as `load_ontology` for a corpus with no
-declared ontology: a `meta` with no declared topology walks permissively (every
-directory holding a `README.md` is a candidate node, no root-pattern restriction, no
-depth bound) rather than refusing to walk at all.
-
-**Why `load` — walking the tree — lives here, not in a graph-level peer file, and why
-grading it lives here too.**
-Walking a tree of nodes is not a topology-neutral operation: it needs a root pattern
-and a tier depth to know where to start and how deep to go, and those two facts are
-exactly what a topology declares. The declaration, the walk that needs it, and the
-grade that needs the walk are one chain with nothing outside this file in it.
-
-`lib.ontology._kinds` holds loading and checking in one module for the same reason this one holds
-declaring, walking and grading: `ontology.sample` PREFERS this module's own `load` — the
-real, declared node graph — when `data` has a declared topology, and falls back to its
-own `.md` glob only when it does not (a raw, undeclared pile is ontology's own real case,
-not this module's — the walk is directory-shaped here, one node one `<dir>/README.md`, and
-cannot represent a loose file with no containment position at all). The grade needs the
-walk and the walk needs the declaration, so all three sit on one chain with no outside
-link in it.
+A `meta` with no declared topology walks permissively: every directory holding a `README.md` is
+a candidate node, with no root-pattern restriction and no depth bound.
 
 Complexity: O(N), N = nodes walked (one frontmatter parse each) x C corpora joined
 """
@@ -82,10 +42,7 @@ from lib.lexicon._corpora import home_directories
 from lib.shared import _frontmatter
 from lib.shared._root import find_repo_root
 
-# The repo this runs in, and its architecture tree. `find_repo_root` and not racecar's own
-# root: this file is DELIVERED into `.racecar/scripts/` and runs from there with no racecar
-# installed, so "the repo" is whichever one it was copied into. In racecar's own checkout the
-# two coincide.
+# The repo this runs in (the adopter's, once delivered), and its architecture tree.
 ROOT = find_repo_root()
 META_ROOT = ROOT / "architecture"
 
@@ -95,11 +52,8 @@ TOPOLOGY_FILENAME = "topology.yaml"
 class Tier(NamedTuple):
     """One tier of a declared topology: its name, and what carries a node at it.
 
-    `carrier` is `"dir"` (the default -- a node is a directory holding a
-    `README.md`) or `"file"` -- a tier whose members are
-    inherently childless, so the node IS a `.md` file rather than a directory
-    that holds one. Only the LAST tier may be `"file"`: a file
-    cannot contain a further tier nested inside it.
+    `carrier` is `"dir"` (default: a node is a directory holding a `README.md`) or `"file"`
+    (the node is a `.md` file). Only the last tier may be `"file"`.
     """
 
     name: str
@@ -129,13 +83,10 @@ class Topology(NamedTuple):
 
 
 def _topology_path(meta: Path) -> Path:
-    """The declared topology's real source at `meta`.
+    """The declared topology's source at `meta`.
 
-    A proper kgraph node IS the declaration -- `meta`'s own `README.md` is
-    checked FIRST, same as `ontology._verbs._ontology_path`. A generated
-    `*.yaml` is the fallback for a declaration too large for one file's
-    frontmatter. A bare file path (`meta` not a directory) is used exactly as
-    given, whichever shape it is.
+    `meta`'s own `README.md` first, then a `*.yaml` fallback. A `meta` that is not a
+    directory is used as given.
     """
     if not meta.is_dir():
         return meta
@@ -146,25 +97,16 @@ def _topology_path(meta: Path) -> Path:
     return candidates[0] if candidates else meta / TOPOLOGY_FILENAME
 
 
-# A topology's one home, whichever shape it is in: `<meta>/topology/`. An index
-# alone is a document -- every tier a row in its own `tiers:` list -- and an index
-# with tier nodes beside it is a graph. The same split `ontology._verbs` makes, made
-# the same way, because the two declarations are orthogonal in what they SAY and
-# identical in how they are written down.
+# A topology's one home: `<meta>/topology/`. An index alone is a document; an index
+# with tier nodes beside it is a graph.
 TOPOLOGY_DIRNAME = "topology"
 
 
 def _is_tier_node(path: Path) -> bool:
-    """Whether `path` declares a tier: `name:` (which tier) and `carrier:` (what
-    carries a node at it).
+    """Whether `path` declares a tier: it carries both `name:` and `carrier:`.
 
-    Both, because `name:` alone is carried by every node in every corpus --
-    `topology` is also a CLI noun, so racecar's own `docs/lexicon/graph/topology/`
-    is a directory of that name holding a README and a verb node, and it is a node
-    IN a corpus rather than any corpus's meta.
-
-    `carrier` earns the job of marker honestly: every tier has one, implicit at
-    `dir` for a tier that is a row in a list, and a tier node spells it out.
+    `name:` alone does not suffice: every node carries it, including racecar's own
+    `docs/lexicon/graph/topology/`, which is a corpus node rather than a meta.
     """
     if path.name == "README.md":
         return False
@@ -187,35 +129,18 @@ def _is_graph(meta: Path, declaration: Path) -> bool:
 
 
 def _topology_sources(meta: Path) -> list[Path]:
-    """**Step two for the topology.** One `topology/` directory per joined corpus, in that
-    order, skipping a corpus that holds none.
+    """One `topology/` directory per joined corpus, in order, skipping a corpus that holds none.
 
-    The mirror of `lib.ontology._kinds._ontology_sources`, and for the same reason: the tiers a
-    corpus obeys are assembled from every corpus that joins to make it, not from whichever
-    one the caller happened to name. racecar's own two tiers are DELIVERED -- `noun` and
-    `verb` live in `docs/rc_lexicon/topology/` and land at `.racecar/docs/lexicon/topology/`
-    -- so without this the repo's own `docs/lexicon/topology/` holds an index and no tiers,
-    `load_topology_spec` finds no `tiers:`, `resolve` returns None, and the walk silently
-    falls back to permissive. That failure is invisible: every gate still reports OK, and
-    the containment rule stops being checked.
+    The mirror of `lib.ontology._kinds._ontology_sources`: a corpus's tiers come from every
+    corpus joined to make it, so racecar's delivered `noun` and `verb` tiers
+    (`.racecar/docs/lexicon/topology/`) reach the repo's own index. Without the join the walk
+    falls back to permissive and containment goes unchecked.
 
-    Anything that is not a directory named `topology` is one source and nothing else --
-    `resolve` is also called with a bare `.yaml` path and with a directory that is not a
-    corpus member (`architecture/topology`, whose parent is not a corpus root), and neither
-    is a corpus whose peers this should go looking for.
+    Anything that is not a directory named `topology` is one source and nothing else.
 
-    **A corpus that declares a topology OF ITS OWN is not joined to.** Its own declaration
-    wins, whichever shape it is in -- a `tiers:` list on its index, or tier nodes beside it --
-    and the delivered tiers are not read at all. Same ladder as everywhere else: the more
-    specific statement wins, and canon is the fallback for a corpus that states nothing.
-
-    Without that clause the join breaks a corpus's own declaration. An adopter who wrote
-    a document-shaped topology, `tiers: [group, leaf]` on their own index, receives racecar's
-    tier nodes on the next sync and `load_topology_spec` then raises "declares a `tiers:` list
-    AND has tier nodes beside it" -- a hard `ValueError` out of `resolve`, which every graph
-    command walks through, over a conflict the adopter did not create and a message naming
-    nodes "beside it" that are in a different corpus. Two graphs collide the same way: two
-    chains yield two roots and `_tiers_from_nodes` refuses both.
+    A corpus that declares a topology of its own (a `tiers:` list or tier nodes) is not
+    joined: its own declaration wins and the delivered tiers are not read. Joining it would
+    make `load_topology_spec` raise on a conflict the adopter did not create.
     """
     if not meta.is_dir() or meta.name != TOPOLOGY_DIRNAME:
         return [meta]
@@ -230,18 +155,9 @@ def _topology_sources(meta: Path) -> list[Path]:
 def _tiers_from_nodes(meta: Path) -> list[Any]:
     """The `tiers:` list a directory of tier nodes declares, in order.
 
-    **The order is the `pnode` chain**, which is the one thing a directory cannot
-    say for itself: a list is ordered and a set of files is not. The first tier
-    takes its `pnode` from the index, each later tier from the tier above it, and
-    reading the chain from the index down gives the same list a `tiers:` row would
-    have spelled. That is not a coding trick — a tier genuinely CONTAINS the next
-    one, so containment and order are the same fact, and storing the order twice
-    would be the second home the repo's own axiom forbids.
-
-    Rendered back into the row shape `_parse_tier` already reads: a bare name for
-    the ordinary `carrier: dir` tier, a `{name, carrier}` mapping otherwise. So a
-    topology reads identically whichever shape it was written in, and `resolve`
-    below never learns which it got.
+    The order is the `pnode` chain: the first tier's `pnode` is the index, each later tier's
+    is the tier above it. Rendered in the row shape `_parse_tier` reads: a bare name for a
+    `carrier: dir` tier, a `{name, carrier}` mapping otherwise.
     """
     nodes = {
         p.resolve(): _frontmatter.load(p)
@@ -313,10 +229,8 @@ def _tiers_from_nodes(meta: Path) -> list[Any]:
 def load_topology_spec(meta: Path) -> dict[str, Any] | None:
     """The raw declared topology, or `None` when `meta` declares none.
 
-    One dict whichever shape it is written in. A `topology/` directory holding tier
-    nodes is a graph — the index keeps `root_pattern` and the corpus-level keys, and
-    each tier is a node of its own that can carry the argument for its own shape —
-    and its assembled `tiers:` is exactly the list the document shape spells by hand.
+    One dict whichever shape it is written in. For a graph, the index supplies `root_pattern`
+    and the corpus-level keys and the tier nodes supply `tiers:`.
     """
     path = _topology_path(meta)
     if not path.is_file():
@@ -338,10 +252,8 @@ def load_topology_spec(meta: Path) -> dict[str, Any] | None:
 def resolve(meta: Path | None) -> Topology | None:
     """A declared topology resolved to a compiled pattern + tier tuple, or `None`.
 
-    `None` means "no declared topology" — the caller's job is to walk permissively,
-    not to invent a default. Raises `ValueError` on a declared-but-malformed
-    `root_pattern` rather than silently matching nothing, the same fail-loud policy
-    `acyclic_kinds` applies to a cyclic ontology.
+    `None` means no declared topology; the caller walks permissively. Raises `ValueError` on a
+    malformed `root_pattern`.
     """
     if meta is None:
         return None
@@ -367,17 +279,9 @@ def resolve(meta: Path | None) -> Topology | None:
     )
 
 
-# The permissive fallback for a corpus with NO declared topology -- matches every
-# policy `ONTOLOGY.md` states for a corpus with no declared ontology, and what
-# `TOPOLOGY.md` itself says this fallback does: "every directory holding a README.md
-# is a candidate node, no root-pattern restriction, no depth bound". It is not racecar's
-# OWN `[PR]-NN`/three-tier shape: an undeclared FOREIGN corpus (the only case that
-# reaches this fallback; racecar's own tree always has a real declared topology) would
-# silently yield zero nodes rather than walking permissively, because nothing outside
-# racecar's own tree is shaped `[PR]-NN`. `None` tiers means unbounded depth -- there is
-# no finite tuple that means "no bound" the way an empty root_pattern restriction is
-# `.*`, so the depth check below special-cases it explicitly rather than reaching for a
-# large sentinel tuple.
+# The permissive fallback for a corpus with no declared topology: every directory holding a
+# README.md is a candidate node, no root-pattern restriction, no depth bound. `None` tiers
+# means unbounded depth; the depth check special-cases it.
 _FALLBACK_ROOT_PATTERN = re.compile(r".*")
 _FALLBACK_TIERS: tuple[Tier, ...] | None = None
 
@@ -385,30 +289,16 @@ _FALLBACK_TIERS: tuple[Tier, ...] | None = None
 def load(
     data: Path | None = None, meta: Path | None = None
 ) -> dict[str, dict[str, Any]]:
-    """Every node, read fresh from the tree at `data` (racecar's own `architecture/`
-    absent one). Kind is DECLARED, in each node's own frontmatter (`kind:`), not
-    read from depth. A node with no declared `kind` loads with
-    `kind: None` rather than raising; the composite gate is where that becomes a finding,
-    because this function's only job is reading the tree as it actually is (P-02).
+    """Every node, read fresh from the tree at `data` (racecar's own `architecture/` absent one).
 
-    Keyed by PATH relative to `data`, not by the directory's bare basename
-    — a basename recurs across containers by design (the same concept slug
-    under two different parents, or a leaf tier whose short names are drawn from a
-    small shared vocabulary), and a dict keyed on it silently drops every node but
-    the last one loaded with that name. The basename survives as `name`, for a
-    caller that wants the short form to render; `id` and the dict key are always
-    the same path string. A `carrier: file` leaf's id strips the `.md` suffix, so a
-    file-tier and a directory-tier node have the same shape of id either way.
+    Kind is read from each node's own `kind:` frontmatter, not from depth. A node with no
+    `kind` loads with `kind: None`; the composite check reports it.
 
-    Root discovery and the depth bound come from `meta`'s declared topology (`meta`
-    absent defaults to `data` — racecar's own `architecture/` tree carries both its
-    data and its topology in one place, and always declares one, so this fallback is
-    never actually consulted for racecar's own tree). A `meta` with no declared
-    topology walks permissively instead — every directory holding a README.md is a
-    candidate node, no root-pattern restriction, no depth bound — the same "absent is
-    legitimate, not an error" policy this module applies to a corpus with no declared
-    ontology, rather than silently yielding zero nodes for a foreign layout that was
-    never going to match racecar's own shape.
+    Keyed by path relative to `data`, because a basename recurs across containers. `name` is
+    the basename; `id` and the dict key are the path. A `carrier: file` leaf's id drops `.md`.
+
+    Root discovery and the depth bound come from `meta`'s declared topology (`meta` absent is
+    `data`). A `meta` with no declared topology walks permissively.
     """
     tax = (data if data is not None else META_ROOT).resolve()
     resolved = resolve(meta if meta is not None else tax / "topology")
@@ -416,12 +306,8 @@ def load(
     tiers = resolved.tiers if resolved else _FALLBACK_TIERS
 
     nodes: dict[str, dict[str, Any]] = {}
-    # A node subtree is rooted at a topology root, so the walk is anchored on the
-    # declared (or permissively-fallback) root pattern -- for a corpus WITH a declared
-    # topology this still excludes siblings like architecture/'s own `scripts/`,
-    # `canon/`, PRINCIPLES.md; the permissive fallback only ever runs for a corpus
-    # with no declared topology at all, where nothing distinguishes a "real" sibling
-    # from a node candidate anyway.
+    # The walk is anchored on the declared (or permissive) root pattern, which excludes
+    # siblings such as architecture/'s own `scripts/`, `canon/` and PRINCIPLES.md.
     for d in sorted(p for p in tax.rglob("*") if p.is_dir()):
         rel = d.relative_to(tax).parts
         if not root_pattern.match(rel[0]):
@@ -440,12 +326,8 @@ def load(
             "path": d,
         }
 
-    # A `carrier: file` last tier: that tier's members are inherently
-    # childless, so the node IS a `.md` file rather than a directory holding one.
-    # Only the last tier may be `carrier: file` (`resolve` refuses otherwise), and
-    # its members sit one level under a directory at the SECOND-TO-LAST tier --
-    # a depth the directory loop above already walked, so this reuses its root
-    # discovery rather than re-deriving it.
+    # A `carrier: file` last tier: each node is a `.md` file one level under a directory at
+    # the second-to-last tier, which the loop above already walked.
     if tiers and tiers[-1].carrier == "file":
         parent_depth = len(tiers) - 1
         for d in sorted(p for p in tax.rglob("*") if p.is_dir()):
@@ -472,14 +354,9 @@ def structural_findings(  # pylint: disable=too-many-statements
     data: Path, meta: Path | None = None
 ) -> tuple[list[str], dict[str, Path], dict[str, list[str]]]:
     """Containment + peer-DAG findings for `data`, graded against `meta`'s declared
-    topology (or the permissive fallback — see `load`/`resolve` above).
+    topology (or the permissive fallback).
 
-    One pass over one tree, each block a named invariant; splitting it would scatter
-    the invariants across functions that all need the same dicts.
-
-    Returns `(errors, on_disk, peer_edges)` — the latter two are what `check` below, the
-    graph-level composite's own summary and `graph.py`'s node and edge counts all
-    need, computed once here rather than walked three times.
+    Returns `(errors, on_disk, peer_edges)`; `check` and `graph.py` reuse the last two.
     """
 
     def frontmatter_of(node_path: Path) -> Path:
@@ -509,16 +386,9 @@ def structural_findings(  # pylint: disable=too-many-statements
         if not readme.is_file():
             errors.append(f"{nid}: node directory has no README.md")
             continue
-        # ONE parent, any number of SIBLINGS, nothing deeper.
-        #
-        # A pnode target must sit at depth <= this node's depth. Exactly one sits
-        # one level up — that is containment, and one parent is what makes it a
-        # tree. The rest sit at the SAME depth and are precedence edges: R-08
-        # naming R-07 is a peer saying "this takes that as given".
-        #
-        # That is why there is no second edge vocabulary. Containment and
-        # precedence are one relation read by depth, and a target DEEPER than the
-        # declaring node is the only shape that is meaningless in either reading.
+        # One parent, any number of siblings, nothing deeper. A pnode target one level up
+        # is the parent (containment); a target at the same depth is a peer (precedence).
+        # A target deeper than this node is an error.
         refs = declared[nid].get("pnode") or []
         here = len(d.relative_to(data).parts)
         parents: list[str] = []
@@ -534,11 +404,8 @@ def structural_findings(  # pylint: disable=too-many-statements
                 continue
             own_parent = (d.parent / "README.md").resolve()
             if there == here - 1:
-                # THE parent, not merely something one level up. Depth alone admits an
-                # uncle -- a d-1 node in another branch -- which would declare a second
-                # containment tree over the same directories. Containment is the
-                # filesystem's fact (P-02), so it is compared against the filesystem
-                # rather than against a frontmatter field that can disagree with it.
+                # The filesystem parent, not any node one level up: depth alone admits an
+                # uncle in another branch.
                 if target != own_parent:
                     errors.append(
                         f"{nid}: pnode {ref!r} is one level up but is not this node's "
@@ -548,9 +415,7 @@ def structural_findings(  # pylint: disable=too-many-statements
                 else:
                     parents.append(ref)
             elif there == here:
-                # SAME CONTAINER. A peer edge joins nodes under one parent; a cousin
-                # -- level, but in another container -- is a claim about two containers,
-                # which is containment's job, not precedence's.
+                # Same container: a peer edge joins nodes under one parent.
                 if node_of(target).parent != d.parent:
                     errors.append(
                         f"{nid}: peer {ref!r} sits under "
@@ -570,7 +435,7 @@ def structural_findings(  # pylint: disable=too-many-statements
                 f"exactly one is what makes containment a tree"
             )
 
-    # PEER EDGES, held acyclic.
+    # Peer edges, held acyclic.
     edges: dict[str, list[str]] = {}
     for nid, d in on_disk.items():
         here = len(d.relative_to(data).parts)
@@ -610,11 +475,8 @@ def structural_findings(  # pylint: disable=too-many-statements
 def _partition_of(declared: dict[str, Any] | None) -> str | None:
     """The frontmatter field this corpus splits into projections along, or None.
 
-    `ontology._partition_of`'s counterpart, reading the topology's own declaration instead
-    of the ontology's — the two engines read different files and must not read each other's,
-    so the rule is stated once per engine rather than shared. Declared, never fixed: the
-    engine should not know the word `domain`. A corpus that declares no `partition:` has no
-    projections at all, so asking for one is a category error rather than an empty result.
+    Read from the topology's own `partition:` declaration (`ontology._partition_of` reads the
+    ontology's). A corpus that declares none has no projections.
     """
     value = declared.get("partition") if declared else None
     return str(value) if value else None
@@ -623,12 +485,10 @@ def _partition_of(declared: dict[str, Any] | None) -> str | None:
 def project(
     nodes: dict[str, dict[str, Any]], field: str | None, domains: list[str]
 ) -> dict[str, dict[str, Any]]:
-    """The sub-corpus whose `field` names any of `domains`. Not a filter — a subgraph.
+    """The sub-corpus whose `field` names any of `domains`: a subgraph, not a filter.
 
-    `ontology.project`'s counterpart over a WALKED tree rather than a flat source list, so
-    it keys by node id and reads each node's own frontmatter as `load` already parsed it.
-    A node claiming several domains appears in each of their projections: a shared word is
-    one vertex where two graphs meet.
+    Keyed by node id over the walked tree. A node claiming several domains appears in each of
+    their projections.
     """
     if not field or not domains:
         return nodes
@@ -654,15 +514,8 @@ def check(
     id (None for a root), and `peers` to the ids it declares as peers. `errors` is empty
     when the tier shape holds. Prints nothing: `lib.topology._check` is the verb over it.
 
-    `ontology.check`'s counterpart, and deliberately the same name and argument order for a
-    different result: an ontology's fit is a MEASUREMENT (`Fit`, a percentage that can be
-    poor without being wrong), where a tier shape either holds or does not.
-
-    `domains` grades ONE projection. There is no union pass, because the union is not a
-    graph -- it is a superposition of overlapping edges that nobody authored as a tree. The
-    invariant that makes each projection rooted is that a node's domains are a subset of its
-    parent's; violate it and the parent vanishes from this projection while the union stays
-    perfectly green.
+    `domains` grades one projection; there is no union pass. A projection stays rooted only
+    while each node's domains are a subset of its parent's.
     """
     tax = (data if data is not None else META_ROOT).resolve()
     if not tax.is_dir():

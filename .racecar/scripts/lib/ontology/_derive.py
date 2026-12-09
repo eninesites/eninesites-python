@@ -2,8 +2,7 @@
 
 Part of `lib.ontology`; `scripts/ontology.py` parses the command line and calls `main`. The
 same inference `identify` runs (`_kinds.derive`), written to `--meta` as the
-`ontology.yaml` shape `_kinds.load_ontology` itself reads. Two named verbs rather than one
-verb and a mode flag, so the read/write split is in the verb's name.
+`ontology.yaml` shape `_kinds.load_ontology` reads.
 
 Exit: 0 always -- a proposal is a report, and an empty one says so.
 

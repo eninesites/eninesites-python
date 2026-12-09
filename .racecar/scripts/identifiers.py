@@ -1,32 +1,16 @@
 #!/usr/bin/env python3
 """Recognise a structured identifier: what kind of thing is this string?
 
-The implementation half of `scripts/identifiers.json`. That file DECLARES every type --
+The implementation half of `scripts/identifiers.json`. That file declares every type --
 its shape, the algorithm that confirms it, the authority whose rule it is. This module
-IMPLEMENTS the algorithms that file names, and nothing else. Adding a jurisdiction is a
-row plus perhaps a scheme; it reaches code only when it needs arithmetic nobody has
-written yet.
+implements the algorithms that file names, and nothing else.
 
-The split is not tidiness. A rule about what an Aadhaar number looks like is a fact about
-India, and facts belong in data where they can be read, diffed and cited. An implementation
-of the Verhoeff algorithm is a fact about arithmetic, and it belongs in code where it can
-be tested once and reused by every row that names it.
+Standard library only: `check_content_blind.py` is delivered into every governed repo as
+an always-run pre-commit hook.
 
-STDLIB ONLY, AND NOT BY PREFERENCE. `check_content_blind.py` is delivered into every
-governed repo as an always-run pre-commit hook, and every delivered script imports the
-standard library and its siblings and nothing else. An import an adopter has not installed
-does not degrade -- it fails their every commit. docs-orchestrator/CONTENT_BLINDNESS.md
-points at a library for anyone whose repo is free to take a dependency.
-
-WHAT MAKES A MATCH EVIDENCE. Never the shape alone -- every pattern here matches far more
-than it should. A CHECKSUM (Luhn, Verhoeff, ISO 7064, mod 11) is arithmetic a coincidence
-fails. A SCHEMA is positional meaning over closed enumerations -- PAN's holder-type
-character, NINO's permitted prefixes -- weaker, and still real, because the value has to
-mean something at each position.
-
-GROUPING IS NEITHER. How a human spaced the digits is presentation, and separators are
-stripped before anything is decided: a payment card is an Amex or it is not, once you hold
-all fifteen digits.
+A match is evidence only when a checksum (Luhn, Verhoeff, ISO 7064, mod 11) or a schema
+(positional meaning over closed enumerations) confirms it; the shape alone is not.
+Separators are stripped before anything is decided.
 
 Usage as a library:
     from identifiers import identify, identify_all
@@ -57,12 +41,8 @@ TABLE_PATH = Path(__file__).resolve().parent / "identifiers.json"
 class TableError(ValueError):
     """`identifiers.json` declares something this module cannot bind, named by its entry.
 
-    Raised when the table is LOADED, never when a value is checked. A reference that only
-    fails at check time -- a scheme name nobody declared, a field a scheme kind reads and
-    the scheme does not carry -- would fail inside `Identifier.confirm`, which reads a
-    `KeyError` as "this candidate is not one", so one typo would turn that detector off
-    silently. Every such reference is resolved here, and what `confirm` catches can only
-    be about the candidate.
+    Raised when the table is loaded, never when a value is checked, so a table typo cannot
+    read as "this candidate is not one" inside `Identifier.confirm`.
     """
 
 
@@ -75,9 +55,8 @@ def load_table(path: Path | None = None) -> dict[str, Any]:
 TABLE = load_table()
 SCHEMES: dict[str, Any] = TABLE["schemes"]
 
-# Boundary names resolve to lookaround, because the reference implementation is Python and
-# Python has it. The NAMES are what other languages read: a Go or POSIX port composes its
-# own anchoring from `left`/`right` rather than trying to parse a lookbehind it cannot run.
+# Boundary names resolve to lookaround. A port without lookaround composes its own
+# anchoring from the `left`/`right` names.
 _BOUNDARY_LEFT = {
     "word": r"\b",
     "not-digit": r"(?<![0-9])",
@@ -93,8 +72,7 @@ _BOUNDARY_RIGHT = {
 
 
 # ---------------------------------------------------------------------------
-# Arithmetic. Each of these is a published algorithm and nothing more; the data it
-# operates on arrives from a scheme.
+# Arithmetic: published algorithms; the data each operates on arrives from a scheme.
 # ---------------------------------------------------------------------------
 
 _ALNUM = {str(d): d for d in range(10)}
@@ -264,11 +242,7 @@ def _nino_ok(value: str, scheme: dict[str, Any]) -> bool:
 
 
 def _cin_ok(value: str, scheme: dict[str, Any]) -> bool:
-    """CIN: listing status and ownership type, at offsets the scheme names.
-
-    The offsets are data rather than literals here because the 21-character layout IS the
-    rule the MCA publishes, and a hardcoded slice is how it silently drifts.
-    """
+    """CIN: listing status and ownership type, at offsets the scheme names."""
     l_start, l_end = scheme["listing_at"]
     o_start, o_end = scheme["ownership_at"]
     return (
@@ -283,10 +257,8 @@ def _at(value: str, scheme: dict[str, Any]) -> str:
     return value[start:end]
 
 
-# One entry per scheme kind: the fields the check reads from the scheme, and the check. A
-# lookup, not a decision, so it is written as one. The fields are what `_check_scheme`
-# holds a scheme to at load, so a check reading a field it does not list here is the one
-# way a typo can still reach `confirm` -- add the field when adding the read.
+# One entry per scheme kind: the fields the check reads from the scheme, and the check.
+# `_check_scheme` holds a scheme to these fields at load; add the field when adding a read.
 _SchemeCheck = Callable[[str, dict[str, Any]], bool]
 _SCHEME_KINDS: dict[str, tuple[tuple[str, ...], _SchemeCheck]] = {
     "ssn-issuance": (
@@ -325,9 +297,9 @@ _SCHEME_KINDS: dict[str, tuple[tuple[str, ...], _SchemeCheck]] = {
     ),
 }
 
-# A `variant` is read by comparison, so a misspelt one does not raise: it silently takes
-# the other branch. These are the spellings each kind's check tells apart, and the fields
-# a variant adds to its kind's own.
+# A `variant` is read by comparison, so a misspelt one would silently take the other
+# branch. These are the spellings each kind's check tells apart, and the fields a variant
+# adds to its kind's own.
 _SCHEME_VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
     "weighted-mod10-variant": {"cusip": (), "sedol": ("weights",)},
     "mod11-two-digit": {"descending": (), "cycle-9-2": ()},
@@ -335,11 +307,7 @@ _SCHEME_VARIANTS: dict[str, dict[str, tuple[str, ...]]] = {
 
 
 def _scheme_check(value: str, name: str | None) -> bool:
-    """Dispatch a named scheme to the check its `kind` calls for.
-
-    `name` is optional only because the declaration's `check.scheme` is: a row reaching
-    here without one is malformed, and saying so beats a type-checker suppression.
-    """
+    """Dispatch a named scheme to the check its `kind` calls for. A missing `name` raises."""
     if name is None:
         raise KeyError("identifiers: a schema check requires check.scheme")
     scheme = SCHEMES[name]
@@ -380,8 +348,7 @@ def _check_scheme(name: str, schemes: dict[str, Any]) -> None:
 def _check_fields(check: dict[str, Any]) -> tuple[str, ...]:
     """What a row's `check` must carry beyond `algorithm`, read only when a value arrives.
 
-    `weighted-mod10` and `weighted-mod11` each choose between two shapes, so the answer is
-    a function of the row rather than a constant.
+    A function of the row: `weighted-mod10` and `weighted-mod11` each have two shapes.
     """
     algorithm = check.get("algorithm", "none")
     scheme = check.get("scheme")
@@ -417,12 +384,7 @@ def _check_row(row: dict[str, Any], schemes: dict[str, Any]) -> None:
 
 
 def _validator_for(row: dict[str, Any]) -> Callable[[str], bool]:
-    """Return the callable that confirms a normalised match for this row.
-
-    A table rather than a chain, for the same reason `_SCHEME_KINDS` is: binding an
-    algorithm name to a function is a lookup, and writing a lookup as branching logic is
-    how a thirteenth branch arrives without anyone reviewing it.
-    """
+    """Return the callable that confirms a normalised match for this row."""
     check = row.get("check", {})
     algorithm = check.get("algorithm", "none")
     scheme = check.get("scheme")
@@ -437,8 +399,7 @@ def _validator_for(row: dict[str, Any]) -> Callable[[str], bool]:
         "iso7064-mod97-iban": lambda: (lambda v: iso7064_mod97_ok(v[4:] + v[:4])),
         "verhoeff": lambda: verhoeff_ok,
         "mod36": lambda: mod36_ok,
-        # The named scheme decides outright. There is deliberately no negating variant:
-        # a rule that reads as its own opposite is not worth the one field it saves.
+        # The named scheme decides outright; there is no negating variant.
         "schema": lambda: (lambda v: _scheme_check(v, scheme)),
         "mod11-two-digit": lambda: (lambda v: _scheme_check(v, scheme)),
         "weighted-mod10": lambda: _weighted_mod10_validator(check, scheme),
@@ -477,10 +438,9 @@ def _weighted_mod11_validator(
 def _pattern_for(row: dict[str, Any], scan_rule: dict[str, Any]) -> re.Pattern[str]:
     """Compose the search pattern from the row's shape (or its card family fields)."""
     if row.get("kind") == "payment-card":
-        # The separators are stripped before anything is judged, so the pattern only has
-        # to FIND a candidate: digit runs joined by single spaces or hyphens, in any
-        # arrangement. No grouping convention is privileged, because grouping is not
-        # evidence -- see the note in identifiers.json.
+        # Separators are stripped before anything is judged, so the pattern only has to
+        # find a candidate: digit runs joined by single spaces or hyphens, in any
+        # arrangement.
         longest = max(row["lengths"])
         body = scan_rule["candidate"]
         return (
@@ -520,9 +480,8 @@ class Identifier(NamedTuple):
             if not re.match("(?:" + self.row["iin"] + ")", value):
                 return False
             return luhn_ok(value)
-        # What this catches is about the CANDIDATE -- a character the arithmetic has no
-        # value for, a slice past its end. A reference the TABLE cannot resolve is
-        # refused when it loads (`_build`), so it cannot land here and read as "no".
+        # What this catches is about the candidate (a character with no value, a slice
+        # past its end); table references are resolved at load (`_build`).
         try:
             return self.validator(value)
         except (KeyError, ValueError, IndexError):
@@ -539,8 +498,7 @@ def normalise(raw: str, separators: str) -> str:
 def _build(table: dict[str, Any]) -> tuple[Identifier, ...]:
     """Bind every declared row to a compiled pattern and a validator.
 
-    Raises `TableError` naming the row when any of it cannot be bound. A row that loads
-    is one whose detector runs; there is no third state where it loads and never fires.
+    Raises `TableError` naming the row when any of it cannot be bound.
     """
     scan_rule = table["payment_card_scan"]
     built: list[Identifier] = []
@@ -584,8 +542,8 @@ BY_NAME: dict[str, Identifier] = {i.name: i for i in IDENTIFIERS}
 # ---------------------------------------------------------------------------
 
 
-# How much a row PROVED, for ranking a value that two rules both accept. Arithmetic beats
-# a schema beats a bare shape, because that is the order in which a coincidence gets harder.
+# How much a row proved, for ranking a value that two rules both accept: arithmetic, then
+# schema, then bare shape.
 _EVIDENCE_RANK = {
     "none": 0,  # shape alone
     "schema": 1,  # positional meaning over closed enumerations
@@ -605,18 +563,12 @@ def _specificity(spec: Identifier) -> tuple[int, int]:
 
 
 def identify_all(value: str, anchored_only: bool = False) -> list[str]:
-    """Every type whose rule the WHOLE string satisfies, strongest evidence first.
+    """Every type whose rule the whole string satisfies, strongest evidence first.
 
-    MORE THAN ONE ANSWER IS A REAL OUTCOME, not a defect to be hidden. A ten-digit number
-    can satisfy the NHS modulus-11 check and the NPI Luhn-over-80840 check at once, and
-    nothing in the digits themselves settles which it is -- only context outside the value
-    can. This function is therefore the truthful surface, and `identify` is a convenience
-    that takes the top of a ranking rather than a determination.
-
-    The ranking is by what each row PROVED: arithmetic, then a schema over closed
-    enumerations, then shape alone; ties broken by the more constrained shape.
-    Declaration order is not evidence: a nine-character token beginning P satisfies the
-    CUSIP check about one time in ten.
+    More than one answer is a real outcome: a ten-digit number can satisfy both the NHS
+    modulus-11 check and the NPI Luhn-over-80840 check. Ranked by what each row proved:
+    arithmetic, then a schema over closed enumerations, then shape alone; ties broken by
+    the more constrained shape.
     """
     found: list[Identifier] = []
     for spec in IDENTIFIERS:
@@ -631,8 +583,7 @@ def identify_all(value: str, anchored_only: bool = False) -> list[str]:
 def identify(value: str, anchored_only: bool = False) -> str | None:
     """The best-ranked answer for a complete string, or None when nothing claims it.
 
-    Lossy by construction where two rules both accept the value; use `identify_all` when
-    that matters, and `describe`, which reports the other claimants.
+    Lossy where two rules both accept the value; use `identify_all` or `describe`.
     """
     names = identify_all(value, anchored_only)
     return names[0] if names else None
@@ -641,14 +592,9 @@ def identify(value: str, anchored_only: bool = False) -> str | None:
 def describe(value: str, anchored_only: bool = False) -> dict[str, Any] | None:
     """Identify, and say everything the declaration knows about the result.
 
-    Where the VALUE encodes a subdivision rather than the TYPE being specific to one --
-    an Indian licence naming its issuing state -- that is resolved here, through the map
-    the scheme carries rather than by assuming the code is already ISO.
-
-    `anchored_only`, threaded through to the `identify_all` call this makes internally,
-    must default and behave identically to `identify`/`identify_all`/`scan`'s own -- a
-    caller resolving the same value under the same flag through a different one of these
-    four functions must see the same answer.
+    Where the value encodes a subdivision (an Indian licence naming its issuing state),
+    it is resolved through the map the scheme carries. `anchored_only` behaves as in
+    `identify`/`identify_all`/`scan`.
     """
     names = identify_all(value, anchored_only=anchored_only)
     if not names:
@@ -662,8 +608,7 @@ def describe(value: str, anchored_only: bool = False) -> dict[str, Any] | None:
         "subdivision": spec.subdivision,
         "class": spec.klass,
         "note": spec.note,
-        # Reported rather than swallowed: where two rules both accept a value, the digits
-        # do not settle it and the caller is the only one who can.
+        # Reported: where two rules accept a value, only the caller can settle it.
         "also_claimed_by": names[1:],
         "source": spec.row.get("source"),
     }
@@ -684,10 +629,7 @@ def scan(
 ) -> Iterator[tuple[str, str]]:
     """Yield (type, matched text) for every identifier occurring anywhere in `text`.
 
-    `disabled` is excluded from the pattern set BEFORE `finditer` runs against `text`,
-    not filtered from an already-computed result -- a caller opting a type out (a
-    payments library disabling `card-visa`/`card-amex`) must not still pay that type's
-    full per-line scan cost for a result it discards.
+    `disabled` types are excluded from the pattern set before `finditer` runs.
     """
     for spec in IDENTIFIERS:
         if anchored_only and not spec.anchored:

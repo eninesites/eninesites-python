@@ -1,8 +1,6 @@
 """Reading the graph: what a node declares, and where the declarations live.
 
-Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over. A
-caller imports what it needs: the tests, the `lexicon` noun's api and the delivered CLI
-all reach the same functions instead of loading a script.
+Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over.
 
 Complexity: O(N), N = nodes read (one frontmatter parse each, memoized per path)
 """
@@ -25,9 +23,7 @@ from lib.lexicon._corpora import (
 from lib.shared import _frontmatter, _markdown
 from lib.shared._root import find_repo_root
 
-# The three exit codes, beside the error they sit next to. They live with the CHECKS rather
-# than with the command line because a check is what decides which one a run earns; a surface
-# only reports it.
+# The three exit codes, beside the error. A check decides which one a run earns.
 OK, FINDINGS, UNMET = 0, 1, 2
 
 
@@ -45,10 +41,7 @@ def _own_ontology(home: Corpus) -> Path:
     exists, or the conventional location when it declares none."""
     declared = _frontmatter.load(home.path / "README.md").get("ontology") or []
     for entry in declared if isinstance(declared, list) else [declared]:
-        # Normalized, not resolved: an entry may reach out of the home, and `home /
-        # that` keeps the `..` in the middle of every path this hands to a FINDING.
-        # Collapsing it is cosmetic for the filesystem and load-bearing for the reader;
-        # `resolve()` would also make it absolute, which is not this function's to decide.
+        # Normalized, not resolved: keeps a `..` readable in findings and the path relative.
         candidate = Path(os.path.normpath(home.path / str(entry).rstrip("/")))
         if candidate.is_dir():
             return candidate / "README.md"
@@ -58,7 +51,7 @@ def _own_ontology(home: Corpus) -> Path:
 
 
 def ontology_paths(lexicon: Lexicon) -> list[Path]:
-    """**Step two for the ontology.** One declaration per home of the union, in precedence
+    """Step two for the ontology. One declaration per home of the union, in precedence
     order, skipping a home that has none -- or the repo's own conventional location when
     no home has one, so a caller always has a path to name in a finding.
     """
@@ -67,11 +60,10 @@ def ontology_paths(lexicon: Lexicon) -> list[Path]:
 
 
 def ontology_path(lexicon: Lexicon) -> Path:
-    """The corpus's OWN ontology, which is the first joined one.
+    """The corpus's own ontology: the first joined one.
 
-    The first, not the only. Corpus-level statements -- `base`, `discriminator`,
-    `partition` -- belong to the corpus and are read from here; the kinds are a union
-    over `ontology_paths`.
+    Corpus-level statements (`base`, `discriminator`, `partition`) are read from here; the
+    kinds are a union over `ontology_paths`.
     """
     return ontology_paths(lexicon)[0]
 
@@ -80,26 +72,12 @@ API_NAMES = ("api.py", "api")
 
 
 def kind_of(path: Path) -> str:
-    """A node's kind, read from its own frontmatter. One statement, and the only one.
-
-    Deliberately NOT the directory. An ontology exists so that one tree can hold things of many
-    kinds, each saying what it is. Deriving kind from the path welds the type system to
-    the containment tree and leaves nowhere to state what a kind requires.
-
-    The DIRECTORY would be a competing claim, not the declaration. With the frontmatter
-    as the only statement there is nothing to disagree with, and `artifact/` does not
-    read as a noun, because its README does not say so.
-    """
+    """A node's kind, read from its own frontmatter, never from its directory."""
     return str(_frontmatter.load(path).get("kind") or "")
 
 
 def term_nodes(lexicon: Lexicon) -> dict[str, list[tuple[Path, dict[str, Any]]]]:
-    """Every node that declares a kind, grouped by it. A node with no `kind:` is not a term.
-
-    No filename or directory rule survives here: a README declaring `kind: noun` is a noun, a
-    README declaring nothing is an index, and both can sit in the same tree. That is what the
-    ontology is for.
-    """
+    """Every node that declares a kind, grouped by it. A node with no `kind:` is not a term."""
     out: dict[str, list[tuple[Path, dict[str, Any]]]] = {}
     for entry in lexicon.nodes(origins=OWN_ONLY):
         if entry.kind:
@@ -108,12 +86,8 @@ def term_nodes(lexicon: Lexicon) -> dict[str, list[tuple[Path, dict[str, Any]]]]
     return out
 
 
-# What a kind NODE contributes to its kind's spec: a closed, declared set, not "every key
-# that is not bookkeeping". A kind node is a node like any other and carries its own
-# `name`/`summary`/`pnode`/`bearing`; sweeping those in would make one ontology parse
-# differently depending on which of the two shapes it was written in, and the whole point
-# is that the two shapes yield the same dict. The set is the meta-kind `kind` vocabulary
-# declared at `architecture/ontology/ontology/kind.md`, not a shorter set invented here.
+# What a kind node contributes to its kind's spec: the closed set declared at
+# `architecture/ontology/ontology/kind.md`, so both ontology shapes yield the same dict.
 KIND_SPEC_KEYS = (
     "required",
     "optional",
@@ -138,12 +112,11 @@ def is_kind_node(path: Path) -> bool:
 
 
 def is_graph(meta: Path, declaration: Path) -> bool:
-    """Whether `meta` is the GRAPH shape: a directory named `ontology`, indexed by its own
+    """Whether `meta` is the graph shape: a directory named `ontology`, indexed by its own
     `README.md`, holding at least one kind node.
 
-    The NAME keeps a plain corpus root, content `.md` beside a `README.md`, from reading as
-    a directory of kind nodes. The kind node is needed too: `docs/lexicon/graph/ontology/`
-    is named `ontology` and holds a CLI noun's verb nodes, not a declaration.
+    Both conditions are needed: `docs/lexicon/graph/ontology/` is named `ontology` and
+    holds a CLI noun's verb nodes.
     """
     return (
         meta.is_dir()
@@ -154,15 +127,11 @@ def is_graph(meta: Path, declaration: Path) -> bool:
 
 
 def kind_nodes(meta: Path) -> tuple[dict[str, dict[str, Any]], dict[str, Path]]:
-    """Every kind declared as its OWN node in the ontology directory `meta`, and where.
+    """Every kind declared as its own node in the ontology directory `meta`, and where.
 
-    The graph shape: one `.md` per kind beside the index, `name:` naming the kind (DECLARED,
-    never the filename, as a content node's `kind:` is declared) and `required:` what
-    it owes. A file beside the index that declares neither field is REPORTED, never skipped: a
-    silently-dropped kind makes every node of it read as declaring a kind the ontology does
-    not define, which points the finding at the content instead of at the declaration. A
-    kind declared twice is reported too, because a kind has one home and picking a winner
-    would mean the file said one thing and the checker did another.
+    The graph shape: one `.md` per kind beside the index, `name:` naming the kind (never
+    the filename) and `required:` what it owes. A file beside the index that declares
+    neither field is reported, and so is a kind declared twice.
 
     Raises `ValueError`, the refusal `ontology.py`'s callers already catch; `declared_kinds`
     turns it into the lexicon's own.
@@ -197,8 +166,8 @@ def _supertypes(
 ) -> dict[str, list[str]]:
     """Each kind's supertypes: the `pnode` entries that resolve to another kind node.
 
-    **A kind's `pnode` is inheritance**: a kind filed under another kind narrows it. A
-    `pnode` landing outside the kind set is containment and inherits nothing.
+    A kind's `pnode` is inheritance. A `pnode` landing outside the kind set is containment
+    and inherits nothing.
     """
     by_path = {path.resolve(): name for name, path in where.items()}
     supers: dict[str, list[str]] = {}
@@ -218,14 +187,9 @@ def inherit(
 ) -> dict[str, dict[str, Any]]:
     """Every kind's spec with its supertypes' folded in, supertype first.
 
-    Only the LIST-valued spec keys are inherited -- `required`, `optional`, `depends_on` --
-    because those say what an instance carries, and a narrowing carries everything its
-    supertype does plus its own. The scalar ones are not: `abstract` is the clearest case,
-    since a subkind of an abstract kind is normally the concrete one.
-
-    A kind that inherits from itself through `pnode` is refused (`ValueError`). Stopping the
-    walk instead would grade a corpus against an ontology the ontology reader refuses to
-    load.
+    Only the list-valued spec keys are inherited (`required`, `optional`, `depends_on`);
+    scalar ones such as `abstract` are not. A kind that inherits from itself through
+    `pnode` is refused (`ValueError`).
     """
     supers = _supertypes(kinds, where)
     resolved: dict[str, dict[str, Any]] = {}
@@ -261,13 +225,12 @@ def inherit(
 def graph_kinds(
     meta: Path, declaration: Path, declared: dict[str, Any]
 ) -> dict[str, dict[str, Any]] | None:
-    """The resolved kinds of the GRAPH-shaped ontology at `meta`, or None when it is a
+    """The resolved kinds of the graph-shaped ontology at `meta`, or None when it is a
     document (its index's own `kinds:` block, or no kinds at all).
 
-    ONE implementation, read by both `declared_kinds` here and `ontology.load_ontology`.
-
-    `declared` is the index's own frontmatter. An index carrying a `kinds:` block beside kind
-    nodes is refused: an ontology is a document or a graph, never both.
+    Read by both `declared_kinds` here and `ontology.load_ontology`. `declared` is the
+    index's own frontmatter. An index carrying a `kinds:` block beside kind nodes is
+    refused.
     """
     if not is_graph(meta, declaration):
         return None
@@ -282,12 +245,10 @@ def graph_kinds(
 
 
 def _one_ontology_kinds(path: Path) -> dict[str, Any]:
-    """The kinds ONE declaration at `path` holds -- the kind nodes beside it when it is a
+    """The kinds one declaration at `path` holds -- the kind nodes beside it when it is a
     graph, its own `kinds:` block when it is a document.
 
-    A declaration the shared reader refuses is a `LexiconError`: the lexicon cannot be graded
-    against an ontology that does not load, and a run that skipped it would grade every node
-    of the missing kind as declaring a kind nothing defines.
+    A declaration the shared reader refuses is a `LexiconError`.
     """
     declared = _frontmatter.load(path)
     try:
@@ -301,25 +262,11 @@ def _one_ontology_kinds(path: Path) -> dict[str, Any]:
 
 
 def declared_kinds(lexicon: Lexicon) -> dict[str, Any]:
-    """The kinds the ontologies of the union declare -- the UNION over every tree its
-    index names, each read as its index's own `kinds:` block when it is a document and as
-    the kind nodes beside that index when it is a graph.
+    """The kinds the ontologies of the union declare, read per declaration by `graph_kinds`.
 
-    A union over `lexicon_corpora`: the repo's own tree and the one racecar delivers are two
-    halves of one kind system, and a reader that stopped at the first would report every
-    node of a delivered kind as declaring a kind nothing defines.
-
-    **A kind declared in more than one corpus resolves to the first one**, and `lexicon_corpora` is
-    what puts them in order: custom, then the repo's own, then the delivered corpus. The most
-    specific declaration wins and canon is the fallback, so a repo CAN narrow a delivered
-    kind -- `verb: {required: [params, handler]}` locally keeps asking for `handler` even
-    where canon ships a plainer `verb`, and a local corpus that drops a field canon asks for
-    is likewise obeyed. `shadowed_kinds` is how that resolution is reported rather than
-    silent, which is what keeps a quieter gate visible.
-
-    How ONE declaration yields its kinds is `graph_kinds`, the same function
-    `ontology.load_ontology` reads, so the lexicon and the ontology reader cannot disagree
-    about what a corpus declares. The join here is the union `load_ontology` also makes.
+    A union over `lexicon_corpora`. A kind declared in more than one corpus resolves to the
+    first one in `lexicon_corpora` order: custom, then the repo's own, then the delivered
+    corpus. So a repo can narrow a delivered kind. `shadowed_kinds` reports the resolution.
     """
     out: dict[str, Any] = {}
     for path in ontology_paths(lexicon):
@@ -330,12 +277,9 @@ def declared_kinds(lexicon: Lexicon) -> dict[str, Any]:
 
 def shadowed_kinds(lexicon: Lexicon) -> dict[str, Path]:
     """Every kind declared in more than one of the joined corpora, mapped to the
-    declaration whose copy LOST.
+    declaration whose copy lost.
 
-    Empty in the ordinary case. It is not a finding -- a repo is allowed to restate a
-    delivered kind, and that is how it narrows one -- but it is never silent either: two
-    files claiming one kind is exactly the state where a reader needs to be told which
-    one the gate read.
+    Not a finding (restating a delivered kind is how a repo narrows it), but reported.
     """
     seen: set[str] = set()
     out: dict[str, Path] = {}
@@ -351,10 +295,9 @@ def shadowed_kinds(lexicon: Lexicon) -> dict[str, Path]:
 def declared_nouns(lexicon: Lexicon) -> dict[tuple[str, ...], Path]:
     """Every node declaring `kind: noun`, keyed by its chain, in every domain.
 
-    The chain is the node's DIRECTORY path, which is the whole projection claim: the position
-    says which node it is, the frontmatter says what kind of thing it is. The empty chain is the
-    root package — `docs/lexicon/README.md` mirrors `python -m <pkg>`. Which of them a run
-    acts on is `eligible_nouns`'s question, not this one's.
+    The chain is the node's directory path. The empty chain is the root package:
+    `docs/lexicon/README.md` mirrors `python -m <pkg>`. Which of them a run acts on is
+    `eligible_nouns`'s question.
     """
     return {
         entry.parts: lexicon.path(entry)
@@ -363,12 +306,7 @@ def declared_nouns(lexicon: Lexicon) -> dict[tuple[str, ...], Path]:
 
 
 def declared_verbs(lexicon: Lexicon, chain: tuple[str, ...]) -> set[str]:
-    """The verbs a noun answers to: the `kind: verb` nodes sitting beside its README.
-
-    An EMPTY SET satisfies every claim made about it, so a filter that matches no node
-    leaves the half of the projection that asks "does the noun's api expose each
-    declared verb?" silently asserting nothing.
-    """
+    """The verbs a noun answers to: the `kind: verb` nodes sitting beside its README."""
     return {
         entry.stem
         for entry in lexicon.nodes(origins=OWN_ONLY, kind="verb")
@@ -388,9 +326,7 @@ def render(problems: list[str]) -> str:
 def has_nounspace(root: Path) -> bool:
     """Whether this repo declares a nounspace at all.
 
-    The predicate `racecar.arch` uses to decide the repo is a subject of this rule. An
-    adopter with no term tree is not failing the rule; the rule does not reach them, which
-    is the same shape the Django and server guards already use.
+    The predicate `racecar.arch` uses to decide the repo is a subject of this rule.
     """
     return bool(declared_kinds(lexicon_corpora(root)))
 
@@ -409,18 +345,11 @@ CODE_SUFFIXES = (".py", ".sh", ".mk")
 
 
 def find_root(start: Path | None = None) -> Path:
-    """The repo under check — STRICTLY, unlike the shared walk-up it wraps.
+    """The repo under check: the nearest `.git` ancestor, strictly.
 
-    Keyed on the repo rather than on a term tree because this script is delivered to
-    adopters, and an adopter has no lexicon of its own. Finding the root must succeed
-    there; finding nothing to check is then a legitimate answer rather than a failure to
-    locate the repo. Keying on the tree would let the walk leave the repo entirely: a
-    checkout nested under any directory that carries `docs/lexicon/` would be checked
-    against that.
-
-    So the strictness lives HERE, at one visible line, rather than in a private variant of
-    the walk-up: `find_repo_root` returns its starting point when there is no `.git`, and
-    that fallback is exactly the "broken run" this script refuses to make silent.
+    Keyed on the repo, not on a term tree, because an adopter has no lexicon of its own.
+    `find_repo_root` returns its starting point when there is no `.git`; that fallback is
+    refused here.
     """
     root = find_repo_root(start)
     if not ((root / ".racecar").is_dir() or (root / ".git").exists()):
@@ -439,10 +368,7 @@ def noun_count(lexicon: Lexicon) -> int:
 def partition_field(lexicon: Lexicon) -> str | None:
     """The field this lexicon partitions on, or None when it declares none.
 
-    Opt-in per corpus, exactly as the graph engine treats it. An adopter's lexicon that
-    declares no `partition:` has no domains and owes none -- forcing `domain:` onto every
-    node of a single-domain tree would be a field with one value everywhere, which says
-    nothing.
+    Opt-in per corpus: a lexicon that declares no `partition:` has no domains.
     """
     declared = _frontmatter.load(ontology_path(lexicon))
     value = declared.get("partition")
@@ -450,7 +376,7 @@ def partition_field(lexicon: Lexicon) -> str | None:
 
 
 def domains_of(node: Path) -> list[str]:
-    """The domains a node declares. Absent is NOT "every domain" -- it is a finding here."""
+    """The domains a node declares. Absent is not "every domain"; it is a finding here."""
     raw = _frontmatter.load(node).get("domain")
     if isinstance(raw, str):
         return [raw.strip()]
@@ -469,11 +395,8 @@ def declared_domains(lexicon: Lexicon) -> list[str]:
 def graded_here(node: Path, lexicon: Lexicon) -> bool:
     """Whether this repo's checks grade `node`: every node except one racecar delivered.
 
-    The delivered copy (`.racecar/docs/lexicon`) is the one thing imported into the repo. It
-    is racecar's to fix, and racecar grades it where it writes it; graded here, a finding would
-    land on a file the next sync overwrites. Every other node is the repo's own file, whatever
-    its `domain:` says. racecar's own canon is authored in place, not delivered, so racecar
-    grades it.
+    The delivered copy (`.racecar/docs/lexicon`) is racecar's to fix and the next sync
+    overwrites it. racecar's own canon is authored in place, so racecar grades it.
     """
     entry = lexicon.entry_of(node)
     return entry is None or entry.origin != DELIVERED
@@ -485,15 +408,7 @@ def _sections(node: Path) -> set[str]:
 
 
 def _has_prose(node: Path) -> bool:
-    """Whether a node says anything beyond its own headings.
-
-    The test for a stub, and it is deliberately about CONTENT rather than a marker. A
-    `bearing: draft` marker is also carried by hand-authored words whose author marked
-    them draft on purpose, and a stub marked the same way hides among them.
-
-    Emptiness cannot be gamed the way a field can. A node with a heading, a per-domain
-    section header and nothing under either has not been written, whoever set its bearing.
-    """
+    """Whether a node says anything beyond its own headings: the test for a stub."""
     doc = _markdown.read(node)
     return any(
         line.text.strip() and doc.heading_at(line.no) is None for line in doc.body()
@@ -501,11 +416,10 @@ def _has_prose(node: Path) -> bool:
 
 
 def _is_command(entry: Entry, lexicon: Lexicon) -> bool:
-    """A verb node is a COMMAND when it sits under a noun; under a kind bucket it is a meaning.
+    """A verb node is a command when it sits under a noun; under a kind bucket it is a meaning.
 
-    `graph/check.md` is `racecar.graph check`. `verb/check.md` is what the word means where it
-    cuts across nouns, and addresses nothing. The test is the neighbour, not the filename: a
-    noun directory carries a `README.md` declaring `kind: noun`.
+    `graph/check.md` is `racecar.graph check`; `verb/check.md` addresses nothing. The test
+    is the neighbour: a noun directory carries a `README.md` declaring `kind: noun`.
     """
     if not entry.parts:
         return True
@@ -521,27 +435,17 @@ def _params_of(node: Path) -> list[str]:
 def _declared_name(lexicon: Lexicon) -> str | None:
     """The `name:` a corpus's root node declares, or None when it declares none.
 
-    One read, two callers. `root_noun` and `corpus_domain` both want this string and want
-    different answers when it is absent, so the read is here and each states its own
-    fallback.
+    Shared by `root_noun` and `corpus_domain`, which differ in their fallbacks.
     """
-    # The repo's own root node, read where the repo's own home is, so a name `declare` has
-    # just written is the name read back.
+    # The repo's own root node, so a name `declare` has just written is read back.
     declared = _frontmatter.load(lexicon.own / "README.md").get("name")
     return str(declared).strip('"') if declared else None
 
 
 def root_noun(lexicon: Lexicon) -> str:
-    """What the root package is called, read from the node that declares it.
+    """What the root package is called, read from the root node's `name:`.
 
-    The empty chain is the root, and it has no directory segment to be named by.
-
-    The node's own `name:` is the answer, not the package directory: it is the declaration,
-    and it is what every other noun in this graph is named by.
-
-    Shares its reader with `corpus_domain` and differs only in what it falls back to. Both
-    ask the root node for one string; a noun with no declaration is named by its directory,
-    and a projection with no declaration is `DEFAULT_DOMAIN`. Two fallbacks, one read.
+    The empty chain is the root. Falls back to the package directory's name.
     """
     return _declared_name(lexicon) or lexicon.own.name
 
@@ -549,33 +453,19 @@ def root_noun(lexicon: Lexicon) -> str:
 def corpus_domain(lexicon: Lexicon) -> str:
     """The domain a run acts on when `--domain` names none: the corpus's own.
 
-    A lexicon's root node declares the name its words are fixed under, and every node below
-    it claims that name in `domain:`. So the default projection is a question the corpus
-    already answers, and reading it is the only way the answer can be right in more than one
-    repo.
-
-    A literal domain is correct in exactly one checkout and wrong in every other, and
-    fails silently: a run in a repo whose nodes say `domain: [acme]` would select a
-    domain no node there declares, so `list` prints zero rows and `check` reports each
-    of that repo's nouns as undeclared. `DEFAULT_DOMAIN` is the answer for a corpus with
-    no root node to ask.
+    Read from the root node's `name:`, which every node below claims in `domain:`.
+    `DEFAULT_DOMAIN` is the answer for a corpus with no root node to ask.
     """
     return _declared_name(lexicon) or DEFAULT_DOMAIN
 
 
 def verb_node(lexicon: Lexicon, noun: str, verb: str | None) -> Path:
-    """Where one tuple's node lives. A dotted noun is the directories it nests in.
+    """Where one tuple's node lives, in the repo's own home. A dotted noun is the
+    directories it nests in.
 
-    The inverse of the chain `tuples()` walks, written here once so the two cannot part
-    company. The root noun is the empty chain -- its verbs sit directly under the
-    lexicon, with no directory of their own -- which is the same asymmetry `root_noun`
-    exists to absorb.
-
-    A tuple with no verb is the noun itself, and its node is the noun's README. Formatting
-    `None` into a filename would give `nav/None.md`.
-
-    In the repo's own home: a tuple is the repo's own command, and that is also where a
-    writer puts one.
+    The inverse of the chain `tuples()` walks. The root noun is the empty chain: its verbs
+    sit directly under the lexicon. A tuple with no verb is the noun itself, and its node
+    is the noun's README.
     """
     chain = () if noun == root_noun(lexicon) else tuple(noun.split("."))
     leaf = "README.md" if verb is None else f"{verb}.md"
@@ -603,10 +493,9 @@ def describe(lexicon: Lexicon, noun: str, verb: str | None = None) -> dict[str, 
 
     `{"noun": noun, "summary": ..., "verbs": {verb: {"summary": ..., "params":
     [{"name", "type", "summary", "required", "defined", "position"}, ...]}}}`, every verb
-    when `verb` is None. A param with
-    no node of its own, or a node that declares no `type`, comes back with type `None`;
-    what a reader does with that is the reader's choice. Raises `LexiconError` when the
-    noun, or the named verb, is not declared.
+    when `verb` is None. A param with no node of its own, or a node that declares no
+    `type`, comes back with type `None`. Raises `LexiconError` when the noun, or the named
+    verb, is not declared.
     """
     readme = verb_node(lexicon, noun, None)
     if not readme.is_file():

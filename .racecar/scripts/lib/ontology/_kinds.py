@@ -1,35 +1,21 @@
 """Check, or derive, the ontology a body of source material conforms to.
 
-**THIS IS THE IMPLEMENTATION, AND IT IS DELIVERED**, as `lib/ontology/` beside
-`scripts/ontology.py`, the command line over it. It lands in an adopter's
-`.racecar/scripts/` and runs there with no racecar installed, so it imports only what is
-delivered with it -- `lib.topology` for the tier walk, `lib.lexicon._nodes` for the corpus
-join and the kind reader. `racecar.graph.ontology.lib._verbs` is a wrapper that delegates
-here; the dependency runs library-wraps-delivered and never the reverse.
-
-It is delivered because racecar DELIVERS an ontology
-(`docs/rc_lexicon/ontology/`, landing at `.racecar/docs/lexicon/ontology/`) whose kind nodes
-are read as data. A reader has to travel with the thing it reads.
+Delivered as `lib/ontology/` beside `scripts/ontology.py`, its command line. It runs in an
+adopter's `.racecar/scripts/` with no racecar installed, so it imports only what is
+delivered with it: `lib.topology` for the tier walk, `lib.lexicon._nodes` for the corpus
+join and the kind reader. `racecar.graph.ontology.lib._verbs` delegates here, never the
+reverse.
 
 An ontology says what kinds of thing exist in a domain and what each must carry
-(`ONTOLOGY.md`); a corpus of instances filed against those forms is a graph, not a
-taxonomy — `GRAPH.md` names *taxonomy* itself as a word "tried and wrong" for that
-tree, because a taxonomy is a classification scheme, which is the ontology's job.
-This module answers the ontology question: given a pile of source files, what KINDS
-of thing are in it, and what must each carry?
-
-SCOPE NOTE — this module's `check`/`derive` score a corpus
-against exactly ONE ontology — declared at `--meta` — rather than a registry of
-every ontology reachable, which is out of scope.
+(`ONTOLOGY.md`). This module scores a corpus against exactly one ontology, declared at
+`--meta`.
 
 `ontology.yaml` (or its containing directory), named at `--meta`, sibling to the
 sources it describes:
 
     name: deal
-    discriminator: kind   # optional; default "kind" — the frontmatter field
-                          # naming a source's kind. A sibling corpus in the
-                          # same real toolchain uses `type` for this instead,
-                          # which is why the field name is declared, not fixed.
+    discriminator: kind   # optional; default "kind" -- the frontmatter field
+                          # naming a source's kind
     base:
       required: [asof]
     kinds:
@@ -39,47 +25,22 @@ sources it describes:
         required: [counterparty]
         depends_on: [entity]
 
-`kinds` maps a kind name to the fields a node of that kind must carry
-(`required`) and, optionally, which other kinds it depends on (`depends_on`) —
-the ontology's own DAG, checked acyclic before any source is scored against it
-(`acyclic_kinds`, public because `racecar.graph` is a second real caller). The top-level
-`base.required` is optional and orthogonal to `kinds`: fields every node carries
-whatever its kind, checked in addition to its kind's own `required` list.
+`kinds` maps a kind name to the fields a node of that kind must carry (`required`) and,
+optionally, the kinds it depends on (`depends_on`). That graph is checked acyclic
+(`acyclic_kinds`) before any source is scored. `base.required` is optional: fields every
+node carries, checked in addition to its kind's own `required`.
 
-**An ontology is a graph or a document, never both.** It has one home either way,
-`<meta>/ontology/`, and what decides the shape is what is inside it. An index alone
-— `ontology/README.md` whose own `kinds:` block holds every kind, the shape above,
-or an `ontology.yaml` — is the document: one file, a kind per row. That index with
-`<kind>.md` nodes beside it, each declaring its own `name:` and `required:`, is the
-graph. Not told apart by a distinguishing FILENAME: `ONTOLOGY.md` already names this
-repo's doctrine ABOUT ontologies, and one name doing two jobs is the drift a
-declaration of all things should not be caught in.
+An ontology lives at `<meta>/ontology/` and is a graph or a document, never both. An
+index alone (`ontology/README.md` with a `kinds:` block, or an `ontology.yaml`) is a
+document. The index with `<kind>.md` nodes beside it, each declaring `name:` and
+`required:`, is a graph; a kind node's `pnode` is inheritance, so a kind filed under
+another carries that kind's requirements plus its own. `load_ontology` resolves both to
+one flat `kinds` mapping.
 
-The difference is not filing. A row in a block has no parent and nothing can point
-at it, so a kind has nowhere to say why it requires what it requires and no way to
-narrow another kind. **A kind node's `pnode` is inheritance** — a kind filed under
-another kind carries everything that one requires plus its own, which is what a
-corpus of financial instruments needs and what a block cannot express. Resolved at
-load, so `load_ontology` returns one flat `kinds` mapping either way and nothing
-downstream knows which shape it read.
-
-racecar's own ontologies are graphs. The document is read for compatibility rather
-than as a second blessed shape: racecar delivers its checkers and not its lexicon,
-so an adopter's unmoved ontology meeting a new `load_ontology` is the ordinary case.
-
-**Two verbs, one operation, deliberate.** `identify` and `derive` both infer a
-candidate ontology from field presence in `--data` — the same underlying pass —
-and differ only in whether the result is written to `--meta`: `identify` reports,
-read-only; `derive` writes. Kept as two named verbs rather than one verb plus a
-mode flag, for discoverability — a caller scanning `--help` sees the read/write
-split in the verb name, not buried in a flag. `check` is the DIFFERENT operation —
-scoring `--data` against an ALREADY-declared ontology at `--meta` — and does not
-infer anything.
-
-**The unmapped fraction is first-class**: sampling degrades
-silently, and an ontology "identified" from a handful of sources looks exactly
-like one identified from all of it unless the fraction is reported alongside
-the verdict rather than buried in a caveat.
+`identify` and `derive` run the same inference from field presence in `--data`;
+`identify` reports, `derive` writes to `--meta`. `check` scores `--data` against an
+already-declared ontology and infers nothing. Every verdict reports the unmapped
+fraction.
 
 Complexity: O(S), S = sources read (one frontmatter parse each) x C corpora joined
 """
@@ -96,26 +57,17 @@ from lib.lexicon._nodes import ONTOLOGY_DIRNAME, graph_kinds
 from lib.shared import _frontmatter
 from lib.topology import _walk
 
-# Keys `lib.topology._walk.load` adds to every node that are not part of its own
-# frontmatter -- stripped when reshaping a walked node back into the shape
-# `sample()`'s own glob would have produced, so `derive()`'s field-presence count
-# is not corrupted by every node spuriously "requiring" `id`/`name`/`serves`/`path`.
+# Keys `lib.topology._walk.load` adds to every node beyond its frontmatter; stripped so
+# `derive()` does not count them as required fields.
 _TOPOLOGY_DERIVED_KEYS = frozenset({"id", "name", "serves", "path"})
 DEFAULT_SAMPLE_LIMIT = 500
 # Past this fraction unmapped, the declared ontology does not fit — `check` reports
 # no match rather than naming a schema most of the corpus disagrees with.
 UNMAPPED_THRESHOLD = 0.2
 ONTOLOGY_FILENAME = "ontology.yaml"
-# An ontology's one home, whichever shape it is in: `<meta>/ontology/`. What decides
-# the shape is what is INSIDE it -- an index alone is a document, an index with kind
-# nodes beside it is a graph. Deliberately not a distinguishing FILENAME: `ONTOLOGY.md`
-# already names this repo's doctrine about ontologies (`docs/graphs/ONTOLOGY.md`), and
-# a second meaning for it would be two homes for one name. `ONTOLOGY_DIRNAME` itself is
-# imported from `lib.lexicon._nodes`, which reads the same shape.
+# `ONTOLOGY_DIRNAME` (`<meta>/ontology/`) is imported from `lib.lexicon._nodes`.
 
-# The frontmatter field naming a source's kind, absent a declared override. A sibling
-# ontology may name the same concept `type` instead, which is why an ontology may
-# override it rather than the field name being fixed.
+# The frontmatter field naming a source's kind, absent a declared override.
 DEFAULT_DISCRIMINATOR = "kind"
 
 
@@ -139,9 +91,7 @@ class Fit:
 class Proposal:
     """A candidate ontology inferred from `--data`, not yet declared anywhere.
 
-    Stops at the proposal — the same terminus `racecar-issue create` stops at
-    with a rendered issue body: adopting a schema is the corpus owner's
-    keystroke, never this function's.
+    Adopting it is the corpus owner's decision.
     """
 
     kinds: dict[str, list[str]]  # kind -> required fields, inferred from presence
@@ -150,22 +100,12 @@ class Proposal:
 
 
 def _from_topology(data: Path, limit: int) -> list[dict[str, Any]] | None:
-    """The declared topology's real node graph, reshaped to what `sample()` returns
-    -- or `None` when `data` declares no topology, so the caller falls back to its
-    own glob rather than reading "declares nothing" as "declares zero nodes".
+    """The declared topology's node graph, reshaped to what `sample()` returns.
 
-    Both `lib.topology._walk.load` and this module's own glob walk a tree and return a
-    collection of nodes to traverse; the difference is what a NODE is. Topology's
-    walk is directory-shaped -- one node is one `<dir>/README.md` -- and requires
-    a declared (or racecar's own fallback) root pattern and tier depth to mean
-    anything. `sample()`'s glob is file-shaped -- one node is one `.md` file,
-    anywhere, README.md or not -- because inferring an ontology from a raw,
-    undeclared pile is exactly the
-    case a topology has not been authored for yet. So this is preferred WHEN a
-    topology is declared for `data` (an already-structured corpus's real
-    containment positions are a more accurate "what are the units here" than a
-    blind glob, and `check`/`identify`/`derive` then score against the same
-    nodes `racecar.graph.topology check` itself grades) and skipped otherwise.
+    Returns `None` when `data` declares no topology, so the caller falls back to its own
+    glob. A topology node is one `<dir>/README.md`; `sample()`'s glob node is one `.md`
+    file. When a topology is declared, its nodes are used, so `check`/`identify`/`derive`
+    score the same nodes `racecar.graph.topology check` grades.
     """
     if _walk.resolve(data / "topology") is None:
         return None
@@ -181,13 +121,10 @@ def _from_topology(data: Path, limit: int) -> list[dict[str, Any]] | None:
 
 
 def sample(data: Path, limit: int = DEFAULT_SAMPLE_LIMIT) -> list[dict[str, Any]]:
-    """The corpus's real, declared nodes when `data` has a declared topology
-    (`_from_topology`); every `.md` file under `data` carrying YAML frontmatter,
-    up to `limit`, otherwise.
+    """The corpus's declared nodes when `data` has a topology (`_from_topology`).
 
-    "Enough to characterise, not enough to be slow." A corpus larger than
-    `limit` is sampled, not read whole; the walk is sorted first so the same
-    corpus samples the same way twice rather than depending on filesystem order.
+    Otherwise every `.md` file under `data` carrying YAML frontmatter, up to `limit`,
+    walked in sorted order so the same corpus samples the same way twice.
     """
     from_topology = _from_topology(data, limit)
     if from_topology is not None:
@@ -201,21 +138,13 @@ def sample(data: Path, limit: int = DEFAULT_SAMPLE_LIMIT) -> list[dict[str, Any]
 
 
 def _ontology_path(meta: Path) -> Path:
-    """The declared ontology's real source at `meta`.
+    """The declared ontology's source at `meta`.
 
-    A proper kgraph node IS the declaration -- `meta`'s own `README.md` is
-    checked FIRST, its frontmatter read the same way any other node in this
-    graph is, not as a lesser or different format. A generated `*.yaml`
-    (a flat projection of a node tree too large for one file's
-    frontmatter, `<name>.yaml` beside the source it projects) is the
-    fallback, for when a declaration has outgrown one node.
-    A bare file path (`meta` not a directory) is used exactly as given,
-    whichever of the shapes it is.
-
-    `README.md` is the declaration either way: the whole ontology when it is a
-    document, the INDEX — corpus-level keys only — when the kinds are nodes beside
-    it. `_nodes.is_graph` is what tells those apart, and it reads the directory rather
-    than the filename.
+    `meta`'s own `README.md` first; else the first `*.yaml` (a flat projection of a
+    declaration too large for one node's frontmatter). A `meta` that is not a directory
+    is used as given. `README.md` is the whole ontology when it is a document, or the
+    index (corpus-level keys only) when kind nodes sit beside it; `_nodes.is_graph`
+    tells those apart.
     """
     if not meta.is_dir():
         return meta
@@ -227,44 +156,28 @@ def _ontology_path(meta: Path) -> Path:
 
 
 def _ontology_sources(meta: Path) -> list[Path]:
-    """**Step two for the ontology.** One ontology directory per joined corpus, in that
-    order, skipping a corpus that holds none.
+    """One ontology directory per joined corpus, in order, skipping a corpus that holds none.
 
-    `meta` is an ontology directory, and `home_directories` names the same directory in every
-    home of the lexicon union. Anything that is not a directory named `ontology` is one source and
-    nothing else: `load_ontology` is also called with a plain corpus root
-    (`racecar.graph`'s build, when no `--meta` is named) and with a bare `.yaml` path,
-    and neither is a corpus whose peers this should go looking for.
+    Anything that is not a directory named `ontology` (a plain corpus root, a bare
+    `.yaml` path) is returned as the one source.
     """
     if not meta.is_dir() or meta.name != ONTOLOGY_DIRNAME:
         return [meta]
     return home_directories(meta)
 
 
-# How a kind node is read, how a graph-shaped ontology is told from a document, and how
-# `pnode` inheritance resolves live ONCE, in `lib.lexicon._nodes` (`graph_kinds`), because
-# `lexicon check` reads the same declarations.
+# Kind-node reading, graph-vs-document detection and `pnode` inheritance live in
+# `lib.lexicon._nodes.graph_kinds`.
 
 
 def _load_one_ontology(meta: Path) -> dict[str, Any] | None:
-    """The ontology declared at the ONE directory `meta`, or `None` when it declares none.
+    """The ontology declared at the one directory `meta`, or `None` when it declares none.
 
-    **An ontology is a graph or a document, never both.** One home either way,
-    `<meta>/ontology/`; what is inside it decides which. With kind nodes beside the
-    index it is a graph: `README.md` carries the corpus-level keys (`discriminator`,
-    `partition`, `base`, ...) and each `<kind>.md` carries what that kind requires,
-    the argument for it, and a `pnode` it may inherit through. With none, it is a
-    document — the index's own `kinds:` block, or an `ontology.yaml` — in which a
-    kind is a row, with no parent and nothing able to point at it.
-
-    Both are read, and the same dict comes back either way, so nothing downstream
-    knows which it got. The document is compatibility rather than a second blessed
-    shape: racecar delivers its checkers and not its lexicon, so an adopter's
-    unmoved ontology meeting a new `load_ontology` is the ordinary case.
-
-    An ontology directory holding kind nodes AND a `kinds:` block on its index is
-    refused. That is the one state the rule above forbids, and resolving it by
-    picking a winner would mean the file said one thing and the checker did another.
+    With kind nodes beside the index it is a graph: `README.md` carries the corpus-level
+    keys (`discriminator`, `partition`, `base`, ...) and each `<kind>.md` carries what
+    that kind requires and an optional `pnode` it inherits through. Without, it is a
+    document: the index's `kinds:` block, or an `ontology.yaml`. Both return the same
+    dict. A directory holding kind nodes and a `kinds:` block on its index is refused.
     """
     path = _ontology_path(meta)
     if not path.is_file():
@@ -273,31 +186,19 @@ def _load_one_ontology(meta: Path) -> dict[str, Any] | None:
         declared = _frontmatter.load(path)
     else:
         declared = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    # None when there are no kind nodes: the declaration is then the document the index
-    # already is.
+    # None when there are no kind nodes: the index is then the document.
     kinds = graph_kinds(meta, path, declared)
     return declared if kinds is None else {**declared, "kinds": kinds}
 
 
 def load_ontology(meta: Path) -> dict[str, Any] | None:
-    """The ontology in force at `meta`: the OUTER JOIN of the joined corpora's ontologies
-    (`_ontology_sources`), or `None` when none of them declares one.
+    """The ontology in force at `meta`: the outer join of the joined corpora's ontologies.
 
-    One tree is the ordinary case — `_load_one_ontology` is the whole of it, including
-    its refusal of a directory that is both a document and a graph, which is raised per
-    source and neither widened nor narrowed here.
-
-    Several trees union their kinds, and **a kind declared in more than one of them resolves
-    to the first** — `lexicon_corpora` puts them in resolution order, custom before the repo's own
-    before the delivered corpus, so the most specific declaration wins and canon is the
-    fallback. A repo can therefore narrow a delivered kind, which `shadowed_kinds` reports
-    rather than applying in silence. The corpus-level keys resolve the same way, first tree
-    first, because `discriminator`, `partition` and `base` are statements about a corpus and
-    a delivered tree is not one.
-
-    `ontology_shadowed` reports which copies lost, so the resolution is visible rather than
-    silent -- two files claiming one kind is exactly the state where a quiet winner is
-    indistinguishable from a reader that found the other file.
+    Returns `None` when none declares one. A kind declared in more than one corpus
+    resolves to the first in `lexicon_corpora` order (custom, then the repo's own, then
+    delivered), so a repo can narrow a delivered kind; `ontology_shadowed` reports the
+    losers. Corpus-level keys resolve the same way. A document-and-graph refusal from
+    `_load_one_ontology` propagates unchanged.
     """
     sources = _ontology_sources(meta)
     if len(sources) == 1:
@@ -318,12 +219,9 @@ def load_ontology(meta: Path) -> dict[str, Any] | None:
 
 
 def ontology_shadowed(meta: Path) -> dict[str, Path]:
-    """Every kind declared in more than one of the joined corpora, mapped to the source
-    whose copy LOST.
+    """Every kind declared in more than one joined corpus, mapped to the source whose copy lost.
 
-    Empty in the ordinary case, and never a finding: a repo is allowed to restate a
-    delivered kind, and restating is how it narrows one. It is also never silent, which
-    is what this function is for — `racecar.graph check` prints it.
+    Not a finding; `racecar.graph check` prints it.
     """
     seen: dict[str, Path] = {}
     out: dict[str, Path] = {}
@@ -338,10 +236,9 @@ def ontology_shadowed(meta: Path) -> dict[str, Path]:
 
 
 def acyclic_kinds(kinds: dict[str, dict[str, Any]]) -> bool:
-    """The declared ontology's own `depends_on` graph, held acyclic — the same
-    invariant `lib.topology._walk.structural_findings` holds the peer-edge DAG to.
-    Public (not `_acyclic`) because that module is a second real caller of this
-    exact yes/no, not a detail private to this module's own two functions."""
+    """Whether the ontology's `depends_on` graph is acyclic.
+
+    Public because `lib.topology._walk` also calls it."""
     state: dict[str, int] = {}
 
     def walk(kind: str) -> bool:
@@ -362,10 +259,7 @@ def acyclic_kinds(kinds: dict[str, dict[str, Any]]) -> bool:
 def _partition_of(declared: dict[str, Any] | None) -> str | None:
     """The frontmatter field this corpus splits into projections along, or None.
 
-    Declared, never fixed, for the same reason `discriminator` is: the engine should not
-    know the word `domain`. A corpus that declares no `partition:` has no projections at
-    all — `architecture/` is abstract, and an idea has no one who fixes its name, so asking
-    for a projection of it is a category error rather than an empty answer.
+    A corpus that declares no `partition:` has no projections.
     """
     value = declared.get("partition") if declared else None
     return str(value) if value else None
@@ -374,11 +268,9 @@ def _partition_of(declared: dict[str, Any] | None) -> str | None:
 def project(
     sources: list[dict[str, Any]], field: str | None, domains: list[str]
 ) -> list[dict[str, Any]]:
-    """The sub-corpus whose `field` names any of `domains`. Not a filter over rows — a subgraph.
+    """The sub-corpus whose `field` names any of `domains`.
 
-    A node claiming several domains appears in each of their projections, which is the whole
-    point: a shared word is ONE vertex where two graphs meet, and scoring the union instead
-    would blend two vocabularies into a single meaningless percentage.
+    A node claiming several domains appears in each of their projections.
     """
     if not field or not domains:
         return sources
@@ -403,14 +295,8 @@ def _discriminator_of(declared: dict[str, Any] | None) -> str:
 def check(data: Path, meta: Path, domains: list[str] | None = None) -> Fit:
     """Score `data` against the ontology declared at `meta`, optionally one projection of it.
 
-    Single-ontology by scope (see module docstring): `meta` names its own schema
-    rather than this function searching a registry of every ontology racecar
-    could reach.
-
-    `domains` scores ONE projection. A corpus that declares `partition:` holds several graphs
-    in one, and their fit percentages are different numbers: `fact` is an Ansible kind that
-    racecar has none of, so scoring the union averages two vocabularies into one figure
-    that describes neither.
+    `domains` scores one projection of a corpus that declares `partition:`; it raises
+    `ValueError` when none is declared, or when `kinds` has a `depends_on` cycle.
     """
     sources = sample(data)
     declared = load_ontology(meta)
@@ -466,29 +352,17 @@ _CARDINALITY_CHOICES = frozenset(
 def relation_findings(  # pylint: disable=too-many-locals
     data: Path, meta: Path, topology_meta: Path | None = None
 ) -> list[str]:
-    """Gate every content node's own USE of a declared relation — not just its kind
-    and required fields (`check`'s job), but what it may point AT beyond
-    containment. `pnode` already gets exactly this treatment in
-    `lib.topology._walk.structural_findings`; this applies the same discipline to
-    every OTHER relation an ontology declares under `relations:`, sibling to
-    `kinds:` on the index (`ONTOLOGY.md` §"Relations are declared, not just
-    containment") — bundled, not a node per relation. `kinds:` may be nodes
-    (`_nodes.kind_nodes`) and relations deliberately are not:
-    a kind is the thing a content node declares itself to BE and has prose of its
-    own to carry, while a relation is an edge rule two kinds share and belongs
-    where the pair is visible at once.
+    """Check every content node's use of a relation declared under `relations:`.
 
-    Absent is a legitimate state: an ontology declaring no `relations:` returns no
-    findings, the same policy `check` applies to a `data` with no declared
-    ontology at all.
+    `relations:` sits beside `kinds:` on the index, bundled rather than one node per
+    relation (`ONTOLOGY.md` "Relations are declared, not just containment"). No
+    `relations:` returns no findings.
 
-    A node USES a relation by carrying a frontmatter field named for it, valued
-    as a list of references — exactly `pnode`'s own convention, resolved the same
-    way (relative to the declaring node's own directory). `from`/`to` name the
-    kinds the relation may connect (`"any"` or absent means unconstrained);
-    `cardinality`, one of `one-to-one`/`one-to-many`/`many-to-one`/`many-to-many`,
-    is checked by counting in/out-degree per node, absent means unconstrained —
-    the same "filter out, not filter in" default the meta-ontology itself follows.
+    A node uses a relation by carrying a frontmatter field named for it, valued as a list
+    of references resolved relative to the node's own directory, as `pnode` is. `from`/`to`
+    name the kinds the relation may connect (`"any"` or absent means unconstrained).
+    `cardinality` (`one-to-one`/`one-to-many`/`many-to-one`/`many-to-many`) is checked by
+    in/out-degree per node; absent means unconstrained.
     """
     declared = load_ontology(meta)
     if not declared or not declared.get("relations"):
@@ -571,11 +445,8 @@ def relation_findings(  # pylint: disable=too-many-locals
 def derive(data: Path, meta: Path | None = None, min_presence: float = 0.5) -> Proposal:
     """Propose kinds, required fields, and a best-effort DAG from `data` alone.
 
-    Stops at the proposal. `min_presence` is the fraction of a kind's sampled
-    nodes a field must appear on to be proposed as required — a field on one
-    outlier is not a requirement. Reads `meta`'s declared `discriminator` when
-    `meta` is given and declares one — a poor fit still knows which field names
-    a source's kind, even though it does not know what each kind requires.
+    `min_presence` is the fraction of a kind's sampled nodes a field must appear on to be
+    proposed as required. Uses `meta`'s declared `discriminator` when given.
     """
     sources = sample(data)
     discriminator = _discriminator_of(load_ontology(meta) if meta else None)
@@ -606,11 +477,8 @@ def derive(data: Path, meta: Path | None = None, min_presence: float = 0.5) -> P
             if field not in (discriminator, "_path")
         }
 
-    # A best-effort DAG: kind A depends on kind B when a field VALUE on an A
-    # node is literally a value declared somewhere on a B node — a referential
-    # signal, not a semantic one. Anything subtler than that is exactly why the
-    # result is a PROPOSAL rather than a schema: pattern matching starts the
-    # judgement, the corpus owner finishes it.
+    # Kind A depends on kind B when a field value on an A node is literally a value on
+    # some B node: a referential signal, not a semantic one.
     dag: dict[str, list[str]] = {}
     for kind, nodes in by_kind.items():
         deps: set[str] = set()
@@ -625,8 +493,7 @@ def derive(data: Path, meta: Path | None = None, min_presence: float = 0.5) -> P
             dag[kind] = sorted(deps)
 
     if not acyclic_kinds({kind: {"depends_on": deps} for kind, deps in dag.items()}):
-        # A cyclic guess is worse than none: refuse to propose it rather than
-        # hand back a "DAG" that fails the one invariant an ontology owes.
+        # A cyclic guess is dropped rather than proposed.
         dag = {}
 
     return Proposal(kinds=kinds, dag=dag, total=len(sources))

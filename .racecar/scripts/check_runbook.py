@@ -2,50 +2,27 @@
 """Grade an emitted runbook before it runs.
 
 racecar's writing skills commit only through a runbook -- one guarded, idempotent script at
-`/tmp/rc-*.sh` -- run behind the owner's permission prompt, and that script is the artifact the
-whole tooling-confirms-owner-authorizes split rests on (shared/OWNERSHIP.md). Its shape is
-specified once, by the four rules below, and inherited by every runbook racecar writes.
-
-A HEAD guard makes the COMMIT run once. It does not make the EDITS run once, and the edits
-run first. That asymmetry is what this grades. When the commit fails on a hook after the
-version home and the changelog have moved, a re-run dies asserting a number that is no
-longer there -- a safe failure, and a dead end the operator has to unpick by hand. When
-a branch ref moves after committing and before `make check-full` and the move fails,
-`set -e` stops the script and the commit sits in the trunk with nothing having graded
-it.
-
-FOUR RULES, each closing one of those failures:
+`/tmp/rc-*.sh` -- run behind the owner's permission prompt (shared/OWNERSHIP.md). Every
+runbook racecar writes must follow four rules:
 
   shell-safety            `set -euo pipefail`, so step 3 failing does not let step 4 run.
   head-guard              A comparison of `git rev-parse HEAD` against a literal sha,
                           before anything mutates. This is what makes it run-once.
   unguarded-apply         Every mutation before a commit sits inside an `if` or a `case`.
                           The idiom is skip / apply / refuse: already at NEW, skip; at OLD,
-                          apply; neither, refuse and say so. Refusing matters -- silently
-                          guessing between the two is how a double bump happens.
+                          apply; neither, refuse and say so.
   fallible-after-commit   After the last commit, the only command that may fail is the gate
-                          itself. Bookkeeping the forge wants -- moving a ref, writing a
-                          note, pruning a worktree -- goes after the gate and non-fatal.
-                          One exception, and it is the shape a merge runbook needs:
-                          publishing an ALREADY-GRADED tree. A merge runbook commits on a
-                          staging branch, gates it there, then fast-forwards the target, so
-                          the target never holds a state nothing graded. `git switch`,
-                          `git merge --ff-only`, `git merge-base`, `git branch -D` and
-                          `git update-ref` are permitted after the gate for that reason,
-                          and only after it.
+                          itself. Bookkeeping (moving a ref, writing a note, pruning a
+                          worktree) goes after the gate and non-fatal. Publishing an
+                          already-graded tree is permitted after the gate, and only after
+                          it: `git switch`, `git merge --ff-only`, `git merge-base`,
+                          `git branch -D` and `git update-ref`.
 
-WHAT THIS DOES NOT PROVE, said out loud because a guard that quietly stops guarding is
-worse than one that was never there. `unguarded-apply` is structural: it asserts a mutation
-is reached through a state test, never that the test is the RIGHT one. `if true; then` sails
-through. It catches the shape that fails -- an edit applied unconditionally -- and
-a reviewer still owns whether the condition means anything.
-
-The mutation set is deliberately narrow, for the same reason: an in-place `sed` or `perl`,
-a here-doc Python that writes, a redirect into the repo, and `bump_version.py` without
+`unguarded-apply` is structural: it asserts a mutation is reached through a state test,
+never that the test is the right one. The mutation set is an in-place `sed` or `perl`, a
+here-doc Python that writes, a redirect into the repo, and `bump_version.py` without
 `--check`. Git's own index and worktree restores (`add`, `reset`, `checkout`, `stash`) are
-idempotent by construction and are not mutations here -- flagging the pre-commit-config
-quarantine idiom, which is re-entrant precisely because it restores from HEAD, would train
-the reader to ignore the checker.
+not mutations here.
 
     python3 scripts/check_runbook.py /tmp/rc-issue-racecar-19.sh
 
@@ -63,9 +40,7 @@ from typing import NamedTuple
 NAME = "check_runbook"
 
 _SHELL_SAFETY = re.compile(r"^\s*set\s+-euo\s+pipefail\b")
-# A recorded sha, long or short. `racecar-commit-merge` guards on N branch tips rather
-# than one HEAD, and records them abbreviated, so a 40-hex-only rule reads its N-ref guard
-# as no guard at all.
+# A recorded sha, long or short: `racecar-commit-merge` guards on N abbreviated branch tips.
 _SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 _REV_PARSE_REF = re.compile(r"git\s+rev-parse\b(?![^\n]*--(show-|git-dir|is-))")
 # `pf_commit` is commit_preflight.sh's commit: in the worktree, every hook, to a fixpoint.
@@ -78,9 +53,7 @@ _SET_MINUS_E = re.compile(r"^\s*set\s+\+e\b")
 _SET_PLUS_E = re.compile(r"^\s*set\s+-e")
 _TOLERATED = re.compile(r"\|\|\s*(true|:)\s*$")
 
-# `name() {` -- a shell function. Its body runs where it is CALLED, so reading it in place
-# would put a runbook's commit wherever the definition happens to sit and grade its own
-# driver loop as bookkeeping after it.
+# `name() {` -- a shell function. Its body runs where it is called, not where it is defined.
 _FUNCTION = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_-]*)\s*\(\)\s*\{?\s*$")
 _CLOSES_FUNCTION = re.compile(r"^\}")
 
@@ -91,9 +64,7 @@ _HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 def _heredoc_terminator(code: str) -> str | None:
     """The terminator a heredoc opener on `code` declares, or None.
 
-    One home for the check `parse()` runs on both a fresh line and a `\\`-continuation
-    chain's joined line -- a heredoc opener is a heredoc opener regardless of which path
-    produced the line that carries it.
+    Used by `parse()` on both a fresh line and a `\\`-continuation chain's joined line.
     """
     opener = _HEREDOC.search(code)
     return opener.group(2) if opener else None
@@ -105,36 +76,23 @@ _STRUCTURAL = re.compile(
     r"[A-Za-z_][A-Za-z0-9_]*\s*\(\)\s*\{?\s*)$"
 )
 
-# Commands that report or set, and touch nothing. The rule below exists so that nothing
-# which can fail AND leave the tree ungraded runs after a commit; demanding `|| true` on
-# the line that tells the operator what happened would be a wall rather than a rule
-# (PRINCIPLES.md R-06), and a checker read as a wall gets switched off.
-# `exit` is here because it cannot fail: after the last commit it is only ever a deliberate
-# refusal, such as the one a commit runbook makes when its target moved during the run.
+# Commands that report or set, and touch nothing; permitted after a commit without
+# `|| true`. `exit` cannot fail: after the last commit it is a deliberate refusal.
 _INERT = re.compile(
     r"^\s*(printf|echo|cat|trap|set|exit|:|true|[A-Za-z_][A-Za-z0-9_]*=)"
 )
 # `_INERT` reads only the first word, so a line is inert only if it chains nothing after
-# it: `echo x && git push` is a push. Searched in `bare()` code, so a `;` inside a quoted
-# message is prose. A line ending `|| true` is already accepted by `guarded()`.
+# it: `echo x && git push` is a push. Searched in `bare()` code. A line ending `|| true`
+# is already accepted by `guarded()`.
 _CHAINED = re.compile(r"&&|[;|]")
-# An `if [ ... ]; then` line reads and changes nothing, and an `if` condition never trips
-# `set -e`. Only that whole line: `_INERT` matches the start of a line, so a bare `[ ` there
-# would let `[ -f x ] && git push` through after the commit.
+# A whole `if [ ... ]; then` line reads and changes nothing. A bare `[ ` at line start is
+# not inert: `[ -f x ] && git push` is a push.
 _INERT_TEST = re.compile(r"^\s*if\s+\[[^;&|]*\]\s*;\s*then\s*$")
 
-# Publishing an already-graded tree, which is the one thing that legitimately runs after the
-# gate. A merge runbook builds its commits on a staging branch, runs the gate there, and only
-# then fast-forwards the target -- so the target never holds a state nothing graded, which is
-# exactly what `fallible-after-commit` protects. These commands move a REF; none of them can
-# produce a tree the gate did not see. `--ff-only` is load-bearing in that sentence: a plain
-# merge can synthesise a merge commit whose tree is new, so it is not on this list.
-# `git update-ref <ref> <new> <old>` is on it for a stronger reason than `--ff-only`: it moves
-# the ref only if the ref still holds <old>, atomically, so a commit someone else made to the
-# target while the gate ran is refused rather than overwritten. A commit runbook lands that way.
-#
-# Permitted only AFTER the gate has run, never merely after the last commit. A ref move with
-# nothing graded before it is the failure this rule is named for.
+# Publishing an already-graded tree: the commands that move a ref and cannot produce a tree
+# the gate did not see. `--ff-only` is required; a plain merge can create a new tree.
+# `git update-ref <ref> <new> <old>` moves the ref only if it still holds <old>.
+# Permitted only after the gate has run, never merely after the last commit.
 _PUBLISH = re.compile(
     r"^\s*git\s+(switch|checkout)\b"
     r"|^\s*git\s+merge\s+--ff-only\b"
@@ -143,10 +101,7 @@ _PUBLISH = re.compile(
     r"|^\s*(if\s+!\s+)?git\s+(-C\s+\S+\s+)?(update-ref|fetch)\b"
 )
 
-# Quoted spans are prose -- a progress message, a drafted subject, an arrow between two
-# version numbers. Reading `->` in `0.8.0 -> 0.9.0` as a redirect into the tree is the
-# false positive that would make this checker unreadable on the merge runbook, whose whole
-# output is that arrow.
+# Quoted spans are prose: `->` in `0.8.0 -> 0.9.0` is not a redirect.
 _QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
 
 _MUTATORS = (
@@ -156,31 +111,21 @@ _MUTATORS = (
     (re.compile(r"(?<!\d)>>?\s*(?![&/]|\"?\$)"), "a redirect into the tree"),
 )
 
-# A variable bound to `$(mktemp ...)` -- the one idiom this repo's own runbooks use for a
-# genuine scratch path (`TMP_DIR="$(mktemp -d)"`, the `.pre-commit-config.yaml` quarantine's
-# `SNAP=$(mktemp)`). `cp`/`mv` INTO one of these is a snapshot; the same command into any
-# other destination is indistinguishable, statically, from `cp "$SRC" "$f"` restoring a
-# tracked file out of scratch -- which is exactly the write into the tree this exists to
-# catch.
-# Matched against the RAW line, never `bare()`. A delivered script is named inside a
-# quoted word -- `"$RC/bump_version.py"` is how every generated runbook spells it -- and
-# `bare()` collapses a quoted word to `$Q`, erasing the very token these patterns match.
-# In `_MUTATORS` this pattern would never fire on a generated runbook at all.
+# A variable bound to `$(mktemp ...)`. `cp`/`mv` into one of these is a snapshot; into any
+# other destination it is a write into the tree.
+# Matched against the raw line, never `bare()`, which collapses `"$RC/bump_version.py"`
+# to `$Q`.
 _RAW_MUTATORS = ((re.compile(r"\bbump_version\.py\b(?!.*--check)"), "bump_version.py"),)
-# A line that is nothing but literal quoted words -- `bare()` leaves only `Q` tokens -- is
-# data, not a command: an element of the `FILES_N=( ... )` array a generated runbook stages
-# from. Reading it raw, `'scripts/bump_version.py'` is the name of a file being COMMITTED,
-# and flagging it withholds that array line from a rehearsal as though it ran a bump.
+# A line that is nothing but literal quoted words (`bare()` leaves only `Q` tokens) is
+# data, such as an element of the `FILES_N=( ... )` array a generated runbook stages from.
 _LITERAL_WORDS = re.compile(r"Q(\s+Q)*")
 
 _MKTEMP_ASSIGN = re.compile(r'^([A-Za-z_]\w*)="?\$\(\s*mktemp\b')
 _CP_MV = re.compile(r"^\s*(cp|mv)\b")
 _CP_MV_DEST = re.compile(r'(?:cp|mv)\s+.*[\s"]\$([A-Za-z_]\w*)"?\s*$')
 
-# A here-doc Python is a mutation only when its body writes; the same construct is the
-# ordinary way to READ a value out of pyproject.toml, and reading is re-entrant. Beyond
-# the two pathlib/builtin spellings, shutil.copy*/os.replace/json.dump are the other
-# stdlib calls a drafted here-doc plausibly writes through.
+# A here-doc Python is a mutation only when its body writes. Beyond the pathlib/builtin
+# spellings, shutil.copy*/os.replace/json.dump also write.
 _PY_WRITES = re.compile(
     r"write_text\(|write_bytes\(|\.write\(|\bopen\([^)]*[\"'][wax]"
     r"|shutil\.copy\w*\(|os\.replace\(|json\.dump\("
@@ -202,17 +147,13 @@ class Line(NamedTuple):
     errexit: bool  # whether a failure here would stop the script
     heredoc: str  # the body of a here-doc opened on this line
     function: str  # the shell function this line is defined inside, or ""
-    # The last PHYSICAL line this command occupies -- its own, plus any `\`-continuations
-    # and any here-doc body down to the terminator. `check` never reads it; a consumer that
-    # rewrites the script does, and computing the span twice is how the two disagree about
-    # where a commit's message ends.
+    # The last physical line this command occupies, including `\`-continuations and any
+    # here-doc body. Read by consumers that rewrite the script, not by `check`.
     end: int = 0
 
 
 def temp_variables(lines: list[Line]) -> frozenset[str]:
-    """Names this script binds to `$(mktemp ...)`, anywhere -- assignment can precede or
-    follow the copy that uses them in file order, so this is a whole-script pass, not a
-    per-line one."""
+    """Names this script binds to `$(mktemp ...)`, anywhere in the script."""
     return frozenset(
         m.group(1) for line in lines if (m := _MKTEMP_ASSIGN.match(line.code))
     )
@@ -223,16 +164,11 @@ def _extend_continuation(
 ) -> tuple[list[str], bool, str | None]:
     """Append `code` to a `\\`-continuation chain; return (pending, still-open, joined).
 
-    `joined` is the finished command text once the chain closes (`code` does not itself
-    end in `\\`), else None -- the caller only writes `out[-1].code` on that transition,
-    which is what keeps `parse` from rebuilding the accumulated string on every line.
+    `joined` is the finished command text once the chain closes, else None.
     """
     pending.append(code)
     if code.endswith("\\"):
         return pending, True, None
-    # `.rstrip("\\")` on the last fragment is a no-op (it does not end in `\`, or the
-    # chain would not have closed) -- applying it uniformly avoids a slice-based special
-    # case for the same result.
     joined = " ".join(fragment.rstrip("\\") for fragment in pending)
     return [], False, joined
 
@@ -240,30 +176,17 @@ def _extend_continuation(
 def parse(text: str) -> list[Line]:
     """Flatten the script to commands, folding each here-doc into its opening line.
 
-    A here-doc body is data -- a drafted commit message, a Python fragment -- and reading
-    it as commands would let a changelog entry that happens to contain `git commit` decide
-    where the last commit is.
-
-    The shape is a single-pass, line-oriented state-machine scanner -- a hand-written
-    lexer: one walk over physical lines, no backtracking, carrying `terminator`/`body`
-    (heredoc sub-state), `pending` (continuation sub-state), and `depth`/`errexit`/
-    `function` as running state threaded line to line. Backslash-newline folding is what
-    the C standard calls line splicing; a here-doc body is read the way a lexer reads a
-    quoted string or comment block -- an opaque, sentinel-terminated span.
+    A here-doc body is data, not commands. A single-pass, line-oriented scanner.
     """
     out: list[Line] = []
     terminator: str | None = None
     body: list[str] = []
-    # A plain counter, not a stack -- the degenerate case of stack-based bracket/nesting
-    # matching, valid because only the current nesting DEPTH is ever needed, never which
-    # construct opened it. A full stack would be needed only to recover that identity.
+    # Only the current nesting depth is needed, so a counter suffices.
     depth = 0
     errexit = True
     function = ""
     continued = False
-    # Fragments of the `\`-continued command currently being read -- see
-    # `_extend_continuation` for why these are joined once, when the chain closes,
-    # rather than rebuilt from scratch on every line.
+    # Fragments of the `\`-continued command being read, joined once when the chain closes.
     pending: list[str] = []
     for number, raw in enumerate(text.splitlines(), start=1):
         if terminator is not None:
@@ -277,16 +200,13 @@ def parse(text: str) -> list[Line]:
         if not code or code.startswith("#"):
             continue
         if out and continued:
-            # A `\`-continued command is one command; reporting its `gh pr create` and
-            # each of its five flags as five findings buries the one fact.
+            # A `\`-continued command is one command.
             pending, continued, joined = _extend_continuation(pending, code)
             if joined is None:
                 out[-1] = out[-1]._replace(end=number)
             else:
                 out[-1] = out[-1]._replace(code=joined, end=number)
-                # The same heredoc-opener check the fresh-line path runs below, applied
-                # to the joined line: a continuation chain closing into a `<<'EOF'` must
-                # still open a heredoc, or its body is read as ordinary commands.
+                # A continuation chain closing into a `<<'EOF'` still opens a heredoc.
                 terminator = _heredoc_terminator(joined)
             continue
         continued = code.endswith("\\")
@@ -315,13 +235,9 @@ def parse(text: str) -> list[Line]:
 def bare(code: str) -> str:
     """`code` with every quoted span collapsed to one token.
 
-    A quoted span is prose -- a progress message, a drafted subject, an arrow between two
-    version numbers -- and reading commands inside it is how `echo "then run git push"`
-    becomes a push. The collapse keeps only whether the span named a variable, because
-    `>"$msg"` writes to whatever `$msg` is and a variable path is the /tmp idiom.
-
-    Public because `rehearse_runbook.py` classifies the same lines and must read them the
-    same way: two homes for "what is prose here" is two answers to `git push`.
+    A quoted span is prose, so `echo "then run git push"` is not a push. The collapse
+    keeps only whether the span named a variable: `>"$msg"` writes to a variable path.
+    Public because `rehearse_runbook.py` classifies the same lines.
     """
     return _QUOTED.sub(lambda m: "$Q" if "$" in m.group(0) else "Q", code)
 
@@ -329,11 +245,9 @@ def bare(code: str) -> str:
 def mutates(line: Line, temp_vars: frozenset[str] = frozenset()) -> str | None:
     """What this line rewrites in the tree, or None when it rewrites nothing.
 
-    `temp_vars` (from `temp_variables`) is the whole script's `$(mktemp ...)`-bound
-    names -- a `cp`/`mv` whose destination is one of them is a snapshot, not a write into
-    the tree. Read against the RAW code, not `bare()`: `bare()` collapses every quoted
-    variable reference to the same `$Q` token, which is exactly the distinction this needs
-    to keep (`cp "$CFG" "$SNAP"` is a backup; `cp "$SNAP" "$CFG"` is the write back).
+    `temp_vars` (from `temp_variables`) names the `$(mktemp ...)`-bound variables; a
+    `cp`/`mv` into one is a snapshot. Read against the raw code, not `bare()`, so
+    `cp "$CFG" "$SNAP"` (a backup) differs from `cp "$SNAP" "$CFG"` (a write).
     """
     if line.heredoc and _PY_WRITES.search(line.heredoc):
         return "a here-doc that writes"
@@ -386,9 +300,7 @@ def check(text: str) -> list[Finding]:
             )
         )
 
-    # 10**9 is a sentinel standing in for "no such line" -- past any real line number --
-    # so min() picks the earliest of "first mutation" and "first commit" with no branch
-    # for the empty-list case, unwound back to a real line number only for display below.
+    # 10**9 is a sentinel for "no such line", so min() needs no empty-list branch.
     first_act = min(
         ([line.number for line in lines if mutates(line, temp_vars)] or [10**9])
         + ([commits[0].number] if commits else [10**9])

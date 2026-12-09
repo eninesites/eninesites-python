@@ -1,9 +1,7 @@
 """The `shipped` rule: a word this repo's CLI ships, on a node that disowns its domain.
 
 Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over. Its own
-module because it is the one rule whose subject is a NODE rather than a tuple, and because
-`_checks.py` is at its line ceiling — a rule that sweeps the corpus reads differently from
-the per-tuple checks beside it.
+module because its subject is a node rather than a tuple.
 
 Complexity: O(P + N), P = nodes swept once, N = nouns in the one cached CLI audit
 """
@@ -24,18 +22,11 @@ from lib.shared._root import package_dir
 def shipped_words(g: Graph) -> dict[str, frozenset[str]]:
     """Every word this repo's CLI ships, as `{dotted noun: the verbs under it}` plus the nouns.
 
-    Read from the CLI audit rather than from `addressable()`. `addressable()` answers "is this
-    a directory holding a `__main__.py`", which is true of a noun and false of every verb: the
-    two supported shapes make a verb an argparse subcommand or a leaf module, and neither is a
-    directory. So against it the chain term `(*chain, name)` is unmatchable for every
-    verb, and only the bare-name term fires -- matching on spelling alone against an
-    unrelated package that shares it.
+    Read from the CLI audit rather than from `addressable()`, which holds nouns but no verbs.
     """
-    # Both sides are made PACKAGE-RELATIVE before they meet. `g.cli` keys a noun by its full
+    # Both sides are made package-relative before they meet: `g.cli` keys a noun by its full
     # dotted module path (`racecar.lexicon`), `g.addressable` by its chain under the package
-    # (`('lexicon',)`), and a node's chain is the second of those. Merging them as they come
-    # puts every verb under a key no node can ever look up, so the verb half would
-    # silently never match -- the same class of quiet miss this whole check is about.
+    # (`('lexicon',)`).
     pkg = package_dir(g.root)
     prefix = f"{pkg.name}." if pkg else ""
     out: dict[str, frozenset[str]] = {}
@@ -51,30 +42,15 @@ def shipped_words(g: Graph) -> dict[str, frozenset[str]]:
 def shipped_findings(g: Graph) -> list[Answer]:
     """Does any node disown this repo's domain while this repo's CLI ships its word?
 
-    Borrowing a word INTO racecar's surface makes racecar one of its fixers, whatever its
-    provenance.
-
-    **A sweep of the corpus, not a per-tuple check.** A tuple is a command, and a
-    command's nodes declare this repo's own domain by construction, so a per-tuple guard
-    fires on every node it is shown. The borrowed words are precisely the ones NO tuple
-    reaches: they sit in the kind buckets (`param/`, `rule/`, `verb/`).
+    Borrowing a word into racecar's surface makes racecar one of its fixers, whatever its
+    provenance. A sweep of the corpus, not a per-tuple check: the borrowed words sit in
+    the kind buckets (`param/`, `rule/`, `verb/`), which no tuple reaches.
     """
     if not g.partitioned or DEFAULT_DOMAIN not in (g.selected or (DEFAULT_DOMAIN,)):
         return []
-    # THE WORDS TO COMPARE AGAINST ARE RACECAR'S, NOT THIS REPO'S.
-    #
-    # The rule is "borrowing a word INTO racecar's surface makes racecar one of its fixers".
-    # `shipped_words` reads `g.cli`, which is whatever repo is being graded. In racecar those
-    # two sets are the same set. In an adopter they are different: `acme` naming its
-    # own verb `bar`, in its own domain, with no `racecar bar` anywhere, would be told
-    # racecar must be a fixer of it -- one finding per node, for every command it
-    # declares and every noun, none of them a borrowed word, and no way to clear any of
-    # them because the claim they ask for is false.
-    #
-    # An adopter cannot know racecar's vocabulary: racecar delivers its checkers but not its
-    # lexicon, so there is nothing to read. The honest answer is then no findings rather than
-    # a confident wrong one -- the same call `_cli_gap` makes for the root noun. Where the
-    # corpus IS racecar's, the two sets coincide.
+    # The words to compare against are racecar's, not this repo's. An adopter cannot know
+    # racecar's vocabulary (its lexicon is not delivered), so outside racecar this returns
+    # no findings, as `_cli_gap` does for the root noun.
     if corpus_domain(g.lexicon) != DEFAULT_DOMAIN:
         return []
     shipped = shipped_words(g)
@@ -87,24 +63,17 @@ def shipped_findings(g: Graph) -> list[Answer]:
         name = str(_frontmatter.load(node).get("name") or node.stem).strip('"')
         chain = entry.parts
         dotted = ".".join(chain)
-        # A node under a noun is graded against THAT noun's verbs; a node with no chain is the
-        # top-level borrowing the bare-name term was written for. Matching a nested node
-        # on its bare name would report an adopter's every noun for a word its CLI ships
-        # elsewhere. Three ways the CLI can ship this word, and the first is the chain
-        # term: a word addressed as its own node.
+        # A node under a noun is graded against that noun's verbs. Three ways the CLI can
+        # ship this word; the first is the chain term: a word addressed as its own node.
         hit = ".".join((*chain, name)) in shipped
         # A verb: the word is a subcommand of the noun its node sits under.
         hit = hit or (bool(chain) and name in shipped.get(dotted, frozenset()))
         # A noun's own README, named for the directory it sits in.
         hit = hit or (bool(chain) and name == chain[-1] and dotted in shipped)
-        # A node with NO chain is the top-level borrowing the bare-name term was written
-        # for. Applying that term to a nested node would report an adopter's every noun
-        # against a word its CLI ships somewhere else entirely.
+        # A node with no chain is graded by the bare-name term.
         hit = hit or (not chain and name in shipped)
-        # A VERB-bucket node fixes what a word means where it cuts across nouns, and racecar
-        # ships that word as a verb of some noun. `param/host.md` is not the same case and
-        # must not match: it fixes the flag `--host`, which is a different thing wearing a
-        # noun's spelling.
+        # A verb-bucket node, for a word racecar ships as a verb of some noun.
+        # `param/host.md` fixes the flag `--host` and must not match.
         hit = hit or (
             entry.kind == "verb" and any(name in verbs for verbs in shipped.values())
         )

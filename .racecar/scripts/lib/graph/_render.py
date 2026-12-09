@@ -1,9 +1,8 @@
 """The marker-delimited `## Graphs` block: the arrows, the table, and the markers.
 
 The arrows are the declared `edges:`, one per line, each with the file that implements
-it beneath. This module is delivered, so the block describes whichever repo it runs in:
-the arrows come from that repo's `docs/graphs/declared/`, and a repo that declares no
-edge gets a sentence saying so rather than another repo's picture.
+it beneath. The arrows come from the running repo's `docs/graphs/declared/`; a repo that
+declares no edge gets a sentence saying so.
 
 Complexity: O(G + E) in graphs rendered and declared edges -- one line each.
 """
@@ -26,11 +25,8 @@ ARROW = "──>"
 def _map_block(graphs: list[Graph], edges: list[Correspondence]) -> list[str]:
     """One line per declared edge, the file that implements it beneath, then the rest.
 
-    Structure only -- no counts, which live in the table. A list needs no authoring, so
-    it can be generated for any repo. The ends are padded to one column so the arrows
-    line up, and the edges are sorted so a rendering is stable. A graph no edge names is
-    listed after them, so leaving it out of the arrows is stated rather than implied by
-    absence.
+    Structure only; counts live in the table. Ends are padded to one column and edges
+    sorted, so a rendering is stable. A graph no edge names is listed after them.
     """
     if not edges:
         return ["No edge between graphs is declared."]
@@ -64,9 +60,7 @@ def _absent_note(graphs: list[Graph]) -> list[str]:
 def render_graphs_section(graphs: list[Graph], edges: list[Correspondence]) -> str:
     """The marker-delimited ``## Graphs`` block.
 
-    `edges` is `inter_edges(root)` for the same repo `graphs` was built from. It is
-    passed in rather than read here, so this module renders data and no caller can
-    render the table without deciding what the arrows are.
+    `edges` is `inter_edges(root)` for the same repo `graphs` was built from.
     """
     rows = [
         "| Graph | Nodes | Edge | Edges | Derived from |",
@@ -100,19 +94,12 @@ def render_graphs_section(graphs: list[Graph], edges: list[Correspondence]) -> s
 
 
 def narrow(fresh: list[Graph], existing: str, name: str) -> list[Graph]:
-    """`fresh` with every graph EXCEPT `name` replaced by what `existing` already claims.
+    """`fresh` with every graph except `name` replaced by what `existing` already claims.
 
-    What `--graph <name>` means when it writes. Each row is read from its own source --
-    the import graph from `pyproject.toml`, the skill graph from every `SKILL.md` -- and
-    no row is derived from another, so refreshing one and leaving the rest is honest
-    rather than half-done. The others stay exactly as stale as they already were, and the
-    run did not make them so.
-
-    A row the block does not yet carry has nothing to preserve, so it is taken fresh. That
-    is not a special case: "what the README already claims" is empty for it.
+    What `--graph <name>` means when it writes. Each row is read from its own source, so
+    refreshing one row alone is sound. A row the block does not yet carry is taken fresh.
     """
-    # Only the graphs block's own table: another table elsewhere in the README whose first
-    # cell happens to name a graph is not a claim about that graph.
+    # Only the graphs block's own table.
     block = existing.partition(GRAPHS_BEGIN)[2].partition(GRAPHS_END)[0]
     claimed = {
         line.split("|")[1].strip(): line

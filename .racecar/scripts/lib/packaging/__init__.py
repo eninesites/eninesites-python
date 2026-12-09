@@ -1,16 +1,11 @@
 """The packaging checker: one audit per module, composed by a plain `run_all`.
 
-The runnable entry is the sibling `check_packaging.py`; this package holds the
-audits and composes them. Each audit is a plain function
-`check_*(root, ...) -> list[Finding]` in its own module (`_pyproject`,
-`_makefile`, `_gitignore`, ...). `run_all` below calls them in PACKAGING.md
-order. There is no registry and no adapter layer: the orchestration IS the
-readable list of calls, and the only state shared between audits (the parsed
-library pyproject) is a local variable passed to the two checks that need it.
+The runnable entry is the sibling `check_packaging.py`. Each audit is a function
+`check_*(root, ...) -> list[Finding]` in its own module (`_pyproject`, `_makefile`,
+`_gitignore`, ...); `run_all` calls them in PACKAGING.md order.
 
-Public API is re-exported here so `from lib.packaging import detect_shape`
-works, and the entry re-exports the same names so `from check_packaging import
-detect_shape` keeps working for the other arch-python scripts.
+The public API is re-exported here, and again by `check_packaging.py`, so both
+`from lib.packaging import detect_shape` and `from check_packaging import detect_shape` work.
 """
 
 from __future__ import annotations
@@ -62,26 +57,16 @@ __all__ = [
 def run_all(root: Path) -> list[Finding]:
     """Run every packaging audit in PACKAGING.md order and collect the findings.
 
-    The audits are independent except for one shared fact: the library pyproject
-    is parsed once (by `check_library_pyproject`), and its parsed data and its
-    `[project].version` flag feed two later audits (the server coverage checks and
-    the legacy-VERSION-file gate). That fact is a pair of local variables, not a
-    framework. The call order is fixed because audit output is presented in it.
+    The library pyproject is parsed once; its data and `[project].version` flag feed
+    the server coverage checks and the legacy-VERSION check. Output follows call order.
     """
     shape, shape_findings = detect_shape(root)
     findings: list[Finding] = list(shape_findings)
     if shape.name == "unknown":
         return findings
 
-    # The library pyproject, parsed once; its data and version flag feed the
-    # server-coverage and legacy-VERSION audits below. A pure server shape has none.
-    #
-    # The flat `django` shape is skipped here: its root pyproject is a config-home
-    # (tool config, ignore-paths), not a publishable library manifest, the same way a
-    # repo with no [project] is not a package (PACKAGING.md "Scope" / VERSION). Auditing
-    # it for PEP 621 [project]/[build-system]/dev-group would Blocker a legitimate
-    # django-admin startproject site. racecar may prefer server/ but must not force
-    # package canon onto Django's own default layout (SG2).
+    # The library pyproject, parsed once. A pure server shape has none, and the `django`
+    # shape's root pyproject is a config home, not a library manifest, so it is skipped.
     lib_data: dict[str, Any] | None = None
     has_canonical_version = False
     if shape.library_pyproject is not None and shape.name != "django":
@@ -92,8 +77,7 @@ def run_all(root: Path) -> list[Finding]:
             project.get("version")
         )
 
-        # PEP 561: the marker that makes this library's annotations visible to anything
-        # importing it as an installed package, and the packaging that ships it.
+        # PEP 561: the `py.typed` marker, and the packaging that ships it.
         findings += check_py_typed(
             root,
             lib_data,
@@ -104,25 +88,29 @@ def run_all(root: Path) -> list[Finding]:
     # A library with a server: isort and import-linter must also cover the server tree.
     if shape.name in LIBRARY_WITH_SERVER and shape.library_pyproject is not None:
         lib_label = _rel_for_audit(root, shape.library_pyproject)
-        findings += check_server_isort_coverage(root, lib_data, lib_label)
-        findings += check_server_importlinter_coverage(root, lib_data, lib_label)
-
-    # The server pyproject: validate it when present, or flag its absence for
-    # a library with a server (where the server runtime deps would otherwise have no home).
-    if shape.server_pyproject is not None:
-        findings += check_server_pyproject(root, shape.server_pyproject)
-    elif shape.name in LIBRARY_WITH_SERVER:
-        findings.append(
-            Finding(
-                "Blocker",
-                "server/pyproject.toml",
-                "missing-file",
-                f"required for shape {shape.name}: PEP 735 "
-                "[dependency-groups].runtime, no [project]",
-            )
+        findings += check_server_isort_coverage(shape.django_dirs, lib_data, lib_label)
+        findings += check_server_importlinter_coverage(
+            shape.django_dirs, lib_data, lib_label
         )
 
-    # The remaining audits are fully independent: one file in, findings out.
+    # The server pyproject: validate it when present, or flag its absence for a library
+    # with a server.
+    for pyproject in shape.server_pyprojects:
+        findings += check_server_pyproject(root, pyproject)
+    if shape.name in LIBRARY_WITH_SERVER:
+        for folder in shape.django_dirs:
+            if not (folder / "pyproject.toml").exists():
+                findings.append(
+                    Finding(
+                        "Blocker",
+                        f"{folder.name}/pyproject.toml",
+                        "missing-file",
+                        f"required for shape {shape.name}: PEP 735 "
+                        "[dependency-groups].runtime, no [project]",
+                    )
+                )
+
+    # The remaining audits are independent: one file in, findings out.
     findings += check_legacy_version_file(
         root, has_canonical_version=has_canonical_version
     )

@@ -1,9 +1,7 @@
 """Every ontology verb's text view, rendered from the record the verb returns.
 
-The one home of what a person reads. `scripts/ontology.py` and
-`python -m racecar.graph.ontology` both call a verb for its record and hand the record here,
-so the two routes print the same lines because only this module prints them. `--json` prints
-the record itself; every number a line shows is read off that record.
+`scripts/ontology.py` and `python -m racecar.graph.ontology` both hand a verb's record
+here, so both routes print the same lines. `--json` prints the record itself.
 
 Complexity: O(K) in the kinds a record carries
 """
@@ -36,8 +34,7 @@ def proposal(record: Proposal) -> str:
 def check(record: Checked, domains: list[str] | None) -> str:
     """`check`: the sources scored, and the declared ontology's share of them or its misfit.
 
-    `domains` is the projection the caller asked for, named in the line because the fit of
-    one projection is a different number from the fit of the whole corpus.
+    `domains`, the projection asked for, is named in the line.
     """
     where = f" [domain: {', '.join(domains)}]" if domains else ""
     if record.best is not None:

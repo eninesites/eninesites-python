@@ -2,50 +2,36 @@
 """Enforce arch-python/DJANGO.md §2: no cross-module string references in ORM relations.
 
 Reads `[tool.importlinter].root_packages` (or the singular `root_package`, through
-the one reader in `check_upward_imports.py`) from the root pyproject, which is the
-library pyproject in every shape, and walks each named package. The package
-directories are located by globbing the project tree, so a root under `src`,
-under `server/`, or at the repo root is found wherever it lives, never assumed from
-the shape. It flags any `ForeignKey`, `OneToOneField`, or `ManyToManyField` call
-whose target is a cross-module string literal. Three
-forms are exempted because they cross no module boundary and so cannot hide
-a cycle:
+the one reader in `check_upward_imports.py`) from the root pyproject and walks each named
+package. Package directories are found by globbing the project tree, so a root under
+`src`, `server/` or the repo root is found wherever it lives. It flags any `ForeignKey`,
+`OneToOneField`, or `ManyToManyField` call whose target is a cross-module string literal.
+Three forms are exempt because they cross no module boundary:
 
   - `settings.AUTH_USER_MODEL` (an attribute access, not a string).
   - `"self"` — required for self-references inside a class body.
   - An unqualified string whose name matches a class defined at module
-    top-level in the same file (a forward reference; reorder the classes
-    if you want the symbol form, but it is architecturally inert).
+    top-level in the same file (a forward reference).
 
-Files under any `migrations/` directory are skipped: Django generates them
-mechanically and `app_label.model` strings are how migrations serialize
-relationships — they are not hand-written architectural choices.
+Files under any `migrations/` directory are skipped: Django generates them.
 
-Finding a violation is a purely static AST concern; classifying it needs
-Django's `INSTALLED_APPS`. The static walk runs first, and Django is booted
-only when there is a violation to classify, so a clean tree never boots:
+The static walk runs first; Django is booted only to classify a violation, so a clean tree
+never boots:
 
   - LIVE: the file's containing app is in `INSTALLED_APPS`. Annotated with
     the file's DAG layer (from `[tool.importlinter].contracts` of type
     `layers`) and, where resolvable, the target app's layer plus an UPWARD
     flag if the target sits above the file in the DAG.
   - NOOP: the file's containing app is NOT in `INSTALLED_APPS`. Django will
-    not load these models; the violation is dead code, but listed so the
-    reader can decide between deletion and registration.
-  - UNCLASSIFIED: a violation was found but `INSTALLED_APPS` could not be
-    resolved (no `manage.py`, or `manage.py shell` did not boot). The static
-    finding stands and is reported; LIVE/NOOP is simply unavailable.
+    not load these models; listed so the reader can delete or register them.
+  - UNCLASSIFIED: `INSTALLED_APPS` could not be resolved (no `manage.py`, or
+    `manage.py shell` did not boot). The static finding is still reported.
 
-`INSTALLED_APPS` is obtained via `python manage.py shell` (boots Django so
-dynamic settings resolve correctly). A boot that does not complete degrades to
-the UNCLASSIFIED report rather than failing the gate: the static graph concern
-does not hang on the app booting. For tests or constrained environments, set
-`STRING_RELATIONS_INSTALLED_APPS` to a comma-separated override list.
+`INSTALLED_APPS` comes from `python manage.py shell`, or from
+`STRING_RELATIONS_INSTALLED_APPS`, a comma-separated override list.
 
-String references defeat the import graph: two models can reference each
-other without either import appearing, papering over a cycle that the
-arch-python acyclicity axiom makes a Blocker. The DAG annotation makes
-the worst variant — upward layer crossings — explicit.
+A string reference hides an import edge, so two models can form a cycle the import graph
+does not show.
 
 Usage:
     python scripts/check_dj_model_ref_as_string.py
@@ -83,9 +69,7 @@ _INSTALLED_APPS_SCRIPT = (
 
 
 def _load_pyproject(pyproject: Path | None) -> dict[str, Any]:
-    # The importlinter config (root_packages, layers) lives in the LIBRARY pyproject,
-    # which is the root one in every shape. The server pyproject is deps-only and never
-    # carries [tool.importlinter] (PACKAGING.md §"Pyproject rules").
+    # The importlinter config lives in the library pyproject, the root one in every shape.
     if pyproject is None or not pyproject.is_file():
         raise ConfigError("pyproject.toml not found")
     return tomllib.loads(pyproject.read_text(encoding="utf-8"))
@@ -103,16 +87,13 @@ def _dag_layers(data: dict[str, Any]) -> list[str]:
 
 
 def _installed_apps(manage_py: Path | None) -> list[str] | None:
-    """Resolve INSTALLED_APPS, or None when it cannot be determined. The override
-    short-circuits the boot (test / CI). Otherwise Django is booted via `manage.py
-    shell` so dynamic settings resolve. A missing `manage.py` or a boot that does not
-    complete returns None: the caller degrades to an unclassified report rather than
-    failing the gate, since the static graph concern does not depend on the app booting.
+    """Resolve INSTALLED_APPS, or None when it cannot be determined.
+
+    The override short-circuits the boot. Otherwise Django is booted via `manage.py shell`.
+    A missing `manage.py` or a boot that does not complete returns None.
     """
-    # `if override:`, not `is not None`: an empty-but-set value (a CI export that leaves
-    # the variable blank) must fall back to booting Django, not silently produce an
-    # empty `installed` list -- every real violation would then misclassify against
-    # that empty list as NOOP dead code, with no diagnostic.
+    # `if override:`, not `is not None`: a blank value must fall back to booting Django,
+    # or every violation would be misclassified as NOOP against an empty list.
     override = os.environ.get("STRING_RELATIONS_INSTALLED_APPS")
     if override:
         return [s.strip() for s in override.split(",") if s.strip()]
@@ -156,9 +137,7 @@ def _installed_apps(manage_py: Path | None) -> list[str] | None:
 
 def _longest_prefix(dotted: str, candidates: list[str]) -> str | None:
     """Longest prefix match: walk `dotted`'s components from most to least specific
-    and return the first one present in `candidates`. Same idiom as CIDR longest-prefix-
-    match routing or a trie lookup, applied to dotted module paths (DAG layers,
-    INSTALLED_APPS entries) instead of address blocks or trie nodes."""
+    and return the first one present in `candidates`."""
     parts = dotted.split(".")
     for i in range(len(parts), 0, -1):
         candidate = ".".join(parts[:i])
@@ -261,25 +240,15 @@ _SKIP_DIRS = frozenset(
 
 def _package_index(project_root: Path) -> dict[str, list[Path]]:
     """Map every directory name in the project to where it occurs on disk, one pruned
-    walk. Virtualenvs, caches, build output, migrations, and dotted dirs are skipped.
-
-    Package locations are GLOBBED rather than derived from the shape: `root_packages`
-    can sit under any source root (`src` for a library package, `server/` for a
-    Django app, the repo root for a standalone server), so the directories are found
-    wherever they are instead of assuming a fixed per-shape layout.
-    """
+    walk. Virtualenvs, caches, build output, migrations, and dotted dirs are skipped."""
     index: dict[str, list[Path]] = {}
     for dirpath, dirnames, _filenames in os.walk(project_root):
         dirnames[:] = [
             d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
         ]
         here = Path(dirpath)
-        # The repo root is never a root-package directory: root packages live under a
-        # source root (src, server/, or a subdir of a standalone server). Skipping
-        # it stops a repo named after its package (e.g. `acme/` containing
-        # `src/acme/`) from shadowing the real package -- otherwise the shallowest
-        # match is the repo root, whose rglob then walks `.venv` and crashes on the
-        # first non-UTF-8 dependency file.
+        # The repo root is never a root-package directory. Skipping it stops a repo named
+        # after its package (`acme/` holding `src/acme/`) from shadowing the real package.
         if here == project_root:
             continue
         index.setdefault(here.name, []).append(here)
@@ -331,16 +300,9 @@ def findings(root: Path) -> list[dict[str, str]]:
     `status`, one of `live` (the file's app is in INSTALLED_APPS), `noop` (it is not,
     so Django never loads the model) or `unclassified` (Django did not boot, so the
     two cannot be told apart). An empty list means a clean tree.
-
-    The static walk runs first and Django is booted only to classify what the walk
-    found, so a tree with no violations never pays for a boot and a boot that does not
-    complete degrades to an unclassified report instead of failing.
     """
-    # detect_shape supplies the two genuinely shape-determined things: where the
-    # importlinter contract lives (the library pyproject) and where Django boots
-    # (manage.py). The package directories named in root_packages are globbed from the
-    # tree (`_package_index`), so a root under src, server/, or the repo root is
-    # found wherever it actually is.
+    # detect_shape supplies where the importlinter contract lives and where Django boots;
+    # the package directories are globbed (`_package_index`).
     shape = detect_shape(root)[0]
     data = _load_pyproject(shape.library_pyproject)
     roots = root_packages(data)
@@ -351,7 +313,14 @@ def findings(root: Path) -> list[dict[str, str]]:
         return []
 
     # INSTALLED_APPS resolves dynamic settings, so it needs a Django boot.
-    installed = _installed_apps(shape.manage_py)
+    # Each Django project boots on its own; an app installed in any of them is live.
+    # No manage.py still asks once: the override answers without booting anything.
+    booted = [_installed_apps(m) for m in shape.manage_pys] or [_installed_apps(None)]
+    installed = (
+        None
+        if any(apps is None for apps in booted)
+        else sorted({app for apps in booted if apps is not None for app in apps})
+    )
     if installed is None:
         return [{"where": head, "status": "unclassified"} for head, _d, _t in found]
 
@@ -367,7 +336,7 @@ def findings(root: Path) -> list[dict[str, str]]:
 
 
 def render(records: list[dict[str, str]]) -> str:
-    """The report `main` prints, built from `findings`. One home for the format."""
+    """The report `main` prints, built from `findings`."""
     headings = {
         "unclassified": (
             "UNCLASSIFIED violations (Django did not boot; LIVE/NOOP unavailable):"

@@ -1,8 +1,7 @@
 """The `check` verb: score a corpus against the ontology declared at `--meta`.
 
 Part of `lib.ontology`; `scripts/ontology.py` parses the command line and calls `main`. The
-scoring is `_kinds.check`; this returns the declared ontology beside the corpus's fit to it,
-so one record carries both what was graded against and how it came out.
+scoring is `_kinds.check`; the record carries the declared ontology beside the corpus's fit.
 
 Exit: 0 the declared ontology fits, 1 it does not, 2 the check cannot run (a cyclic
 `depends_on`, or `--domain` against a corpus that declares no `partition:`).
@@ -40,9 +39,8 @@ class Checked:
 def run(data: Path, meta: Path, domains: list[str] | None = None) -> Checked:
     """Score `data` against `meta`'s ontology, optionally one projection of it.
 
-    `domains` scores ONE projection of a partitioned corpus. Each projection's fit is its own
-    number and they are never averaged: blending them describes neither. Raises
-    `ValueError` when the check cannot run.
+    `domains` scores one projection of a partitioned corpus; projections are never
+    averaged. Raises `ValueError` when the check cannot run.
     """
     fit = check(data, meta, domains)
     return Checked(

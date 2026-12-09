@@ -10,28 +10,16 @@ reaching UP into the top-level of ITS OWN root package: a file whose tree is
 rooted at package R must not do `from R import ...` (unless it is `__init__.py`
 or `__main__.py`).
 
-BOTH import statements reach up, and both are caught. `from R import x` binds a
-name out of R's top-level; `import R`, `import R.sub` and `import R.sub as alias`
-all bind R itself in the importing module and execute R's top-level to do it.
-Naming a submodule changes which module is aliased, never which package is
-reached through — `import R.sub` is `from R import sub` with a different binding
-— so the two forms are one rule, not two.
+Every form that binds R or reads its namespace is caught: `from R import x`, `import R`,
+`import R as x` and `import R.sub`, which binds R. `import R.sub as alias` binds only the
+alias, as `from R.sub import x` does, and passes.
 
-Line regex, not AST, and deliberately (`architecture/PRINCIPLES.md`, R-01: a
-detector should be simpler than what it watches). An import statement's first
-line is a fixed grammar; the only shape a line regex gives up is a name split
-across a parenthesised continuation, which cannot occur in the `import` form at
-all and cannot hide the root in the `from` form, since the root is spelled
-before the `import` keyword. A comma-joined `import a, b` is matched at any
-position in the list; pylint's `multiple-imports` (C0410) forbids writing one in
-the first place, so this is belt to that brace.
+Line regex, not AST (R-01). A comma-joined `import a, b` is matched at any position in
+the list.
 
-Each file is checked ONLY against the root package that OWNS it — the configured
-root whose package tree contains the file (its nearest enclosing top-level
-package on disk). A file is never checked against the other configured roots: a
-file under root A doing `from B import ...` (B another configured root) is a
-CROSS-ROOT dependency, NOT an upward import, and is governed by import-linter
-direction/layering contracts — a separate concern this script does not touch.
+Each file is checked only against the root package that owns it (its nearest enclosing
+configured root). A file under root A doing `from B import ...` is a cross-root
+dependency, governed by import-linter contracts, not by this script.
 
 The root package name(s) are read from the library pyproject's
 `[tool.importlinter]` table — `root_packages` (a list) if present, else the
@@ -66,22 +54,16 @@ from check_packaging import detect_shape
 
 class ConfigError(Exception):
     """The repo is not set up for this check, so there is nothing to say about it.
-
-    Raised rather than exited, because `findings` runs inside other programs and a
-    script that ends its caller's process cannot be imported by one.
+    Raised rather than exited, because `findings` runs inside other programs.
     """
 
 
 def root_packages(data: dict[str, Any]) -> list[str]:
     """The root package names a parsed pyproject's `[tool.importlinter]` declares.
 
-    THE ONE READER. import-linter accepts both spellings -- `root_packages`, a list, and
-    the singular `root_package`, a string -- so every checker that asks this question has
-    to accept both, and each answering it separately is how they come to disagree.
-    `check_dj_model_ref_as_string.py` imports this function rather than restating it.
-
-    The plural wins when both are present, as it does in import-linter. A key that is
-    present and malformed is refused by name rather than passed over for the other one.
+    The one reader; `check_dj_model_ref_as_string.py` imports it. Accepts the list
+    `root_packages` and the singular `root_package`; the plural wins when both are
+    present. A key that is present and malformed is refused by name.
     """
     il = data.get("tool", {}).get("importlinter", {})
     plural = il.get("root_packages")
@@ -131,25 +113,23 @@ def _owning_root(path: Path, roots: set[str]) -> str | None:
 
 def _pattern(root: str) -> re.Pattern[str]:
     r"""Both statements that reach up into `root`'s top-level, as one line pattern.
+    Anchored at the start of the line, so an indented deferred import is caught and a
+    commented-out one is not.
 
-    Two alternatives, anchored at the start of the line so an indented deferred
-    import is caught and a commented-out one is not (a `#` is not whitespace).
+    `from R import ` — the root spelled whole, bounded on the right by the `import`
+    keyword, so `from Rful import x` cannot reach it.
 
-    `from R import ` — the root spelled whole, bounded on the right by the
-    `import` keyword, so `from Rful import x` cannot reach it.
-
-    `import R` — the root spelled whole, bounded on the right by `(?!\w)`, which
-    admits the end of the line, a space before `as`, a comma, and the `.` of
-    `import R.sub` while rejecting `import Rful`. The optional prefix walks a
-    comma-joined list so `import os, R` is caught too; each element there must be
-    followed by a comma, which is why `import Rful` cannot be swallowed by it.
-    The root is never matched mid-path: `import vendor.R` puts `vendor` where the
-    pattern requires either `R` or an element ending in a comma.
+    `import R` — the root not followed by a word character or a dot, so `import R` and
+    `import R as x` match and `import Rful` does not. `import R.sub` matches, and
+    `import R.sub as alias` does not, because it binds only the alias. The optional prefix
+    walks a comma-joined list so `import os, R` is caught too. `import vendor.R` does not
+    match.
     """
     name = re.escape(root)
     return re.compile(
         rf"^\s*(?:from\s+{name}\s+import\s+"
-        rf"|import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*{name}(?!\w))"
+        rf"|import\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*{name}"
+        rf"(?:(?![\w.])|(?:\.\w+)+(?![\w.])(?!\s+as\b)))"
     )
 
 
@@ -165,21 +145,13 @@ def _check(path: Path, pattern: re.Pattern[str]) -> list[tuple[int, str]]:
 
 def findings(root: Path, files: list[str]) -> list[str]:
     """Every forbidden upward import in `files`, one `path:line: message` per hit.
+    Prints nothing and returns the list; `main` renders exactly this.
 
-    Prints nothing and returns the list, so a caller that is not this file's own
-    command line can have the results. `main` renders exactly this.
+    `__main__.py`, `__init__.py` and files under a `migrations/` directory (Django writes
+    those; `arch-python/DJANGO.md`, "Files under `migrations/`") are skipped.
 
-    `__main__.py` and `__init__.py` are skipped: the first is a package's own entry
-    point and the second is namespace-only, so neither can make an upward reach.
-
-    A file under a `migrations/` directory is skipped too. Django writes those files,
-    and it serializes a validator or a callable default as an absolute
-    `import <root>.<app>.<module>`, which no author can change
-    (`arch-python/DJANGO.md`, "Files under `migrations/`").
-
-    A relative path in `files` is read relative to `root`, not to the working
-    directory, so a program that imports this function does not have to change
-    directory first. The message still names the path as it was given.
+    A relative path in `files` is read relative to `root`. The message names the path as
+    it was given.
     """
     roots = set(_root_packages(root))
     patterns: dict[str, re.Pattern[str]] = {r: _pattern(r) for r in roots}
@@ -192,9 +164,8 @@ def findings(root: Path, files: list[str]) -> list[str]:
         probe = path if path.is_absolute() else root / path
         if not probe.is_file():
             continue
-        # The owning root is read off the path INSIDE the repo. An absolute path
-        # carries directories above the repo, and one of those can share a name with
-        # a root package, which would name the wrong owner.
+        # The owning root is read off the path inside the repo, so a directory above the
+        # repo sharing a root's name cannot be taken as the owner.
         try:
             inside = probe.relative_to(root)
         except ValueError:
@@ -211,9 +182,7 @@ def findings(root: Path, files: list[str]) -> list[str]:
 
 def render(hits: list[str]) -> str:
     """The report `main` prints, built from `findings`. One home for the format.
-
-    Empty when there is nothing to report, so a caller can tell a clean run from a
-    dirty one without reading the text.
+    Empty when there is nothing to report.
     """
     return "\n".join(hits)
 

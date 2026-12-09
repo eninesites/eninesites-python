@@ -1,8 +1,7 @@
 """The checks: one loop over the list of tuples, n methods, both directions.
 
-Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over. A module
-of its own so a caller imports what it needs: the tests, the `lexicon` noun's api and
-the delivered CLI all reach the same functions instead of loading a script.
+Part of `lib.lexicon`, the package behind `scripts/lexicon.py`. The tests, the `lexicon`
+noun's api and the delivered CLI import these functions directly.
 
 Complexity: O(1) per tuple per check -- every read the checks need is on the Graph
 """
@@ -48,9 +47,8 @@ from lib.shared import _frontmatter, _markdown
 from lib.shared._files import repo_files
 from lib.shared._root import package_root
 
-#: What a declared noun with no code is told. The lexicon writes no code, so the advice
-#: names the tool that builds it. `racecar.surface` is not delivered, so an adopter with only
-#: `.racecar/scripts/` needs racecar installed to run it, which is why the skill is named too.
+#: What a declared noun with no code is told. `racecar.surface` is not delivered, so the
+#: skill is named too.
 ADVICE = (
     "Declared, and no code yet: `python -m racecar.surface create --surface cli --noun "
     "{noun}` (the `/racecar-surface` skill) builds it, or remove the declaration."
@@ -58,11 +56,7 @@ ADVICE = (
 
 
 def nouns_of(g: Graph) -> dict[tuple[str, ...], Path]:
-    """`{chain: the README that declares it}` — every noun the LIST names, from its own row.
-
-    From the list of tuples, not from a walk. Each noun is a row with no verb, so
-    `graph` is here whether or not it has verbs of its own.
-    """
+    """`{chain: the README that declares it}` for every noun row in the list of tuples."""
     root = root_noun(g.lexicon)
     return {
         () if row.noun == root else tuple(row.noun.split(".")): row.node
@@ -72,14 +66,10 @@ def nouns_of(g: Graph) -> dict[tuple[str, ...], Path]:
 
 
 def findings(g: Graph) -> list[Finding]:
-    """Grade the package tree against the NOUNS the list names; return the findings.
+    """Grade the package tree against the nouns the list names; return the findings.
 
-    It grades and writes nothing: building the code a declaration describes is
-    `racecar.surface create`'s, not the lexicon's.
-
-    Two trees, compared shape for shape: a noun the list names must reach code, and a vertical
-    must have an api for anything to reach it through. The per-VERB half is `implemented`, in
-    the loop; what is left here is per-NOUN, which is a different question from any one tuple.
+    Writes nothing. Each named noun must reach code, and each vertical must have an api.
+    The per-verb half is `check_implemented`.
     """
     out: list[Finding] = []
 
@@ -119,21 +109,10 @@ def findings(g: Graph) -> list[Finding]:
         module = pkg.joinpath(*chain)
         rel = module.relative_to(g.root)
 
-        # Two routes to code, graded INDEPENDENTLY. `scripts/` ships to repos that never
-        # installed racecar, so a checker there cannot import the package it grades -- which
-        # is why the script layer exists and why a noun can live entirely in it. Having
-        # neither is the only failure.
-        #
-        # Independently, because a noun can have BOTH and the vertical's obligations do not
-        # lapse because a second route exists. Skipping the vertical whenever a script
-        # is present would contradict the coverage table printed directly above these
-        # findings, where `bin` and `cli` are two columns scored separately.
+        # A noun reaches code through a vertical, a script, or both; having neither is the
+        # failure. The vertical's obligations hold even when a script exists.
         vertical = (module / "__init__.py").is_file()
-        # A delivered script is addressed `<noun>`, flat, so it can only ever be the route to
-        # a TOP-LEVEL noun. Keying on the LAST segment would make the sub-noun
-        # `graph.topology` look for a script named for `topology` alone -- a file that
-        # would merely share its last segment, and whose presence would silently stop
-        # the sub-noun being graded.
+        # A delivered script is addressed `<noun>`, flat, so it routes only a top-level noun.
         script = g.root / "scripts" / f"{chain[0]}.py" if len(chain) == 1 else None
         has_script = script is not None and script.is_file()
 
@@ -169,23 +148,16 @@ def findings(g: Graph) -> list[Finding]:
                 )
             )
 
-    # The reverse direction -- a package addressable as `python -m <pkg>.<noun>` that no node
-    # declares -- is `check_undeclared_verbs`'s, whose answer carries the tuple that closes it.
-    # Stating it here as well would report one undeclared noun twice.
+    # A package addressable as `python -m <pkg>.<noun>` that no node declares is reported by
+    # `check_undeclared_verbs`.
     return out
 
 
 def check_undeclared_verbs(g: Graph) -> list[Answer]:
     """A command the CLI offers that the list of tuples does not name.
 
-    The one direction a loop over the list cannot take, because you cannot iterate
-    declarations to find an undeclared thing — so it is a set difference with the list as one
-    operand rather than a method on a tuple. racecar cannot check what it was not told, and
-    this is how it says so.
-
-    Only nouns the list already names are asked about. A verb of a noun nothing declares is
-    that noun's finding, reported once by the projection check, and saying it again per verb
-    would turn one fact into five.
+    A set difference with the list as one operand. Only nouns the list already names are
+    asked about; an undeclared noun is reported once, below, not per verb.
     """
     if g.pkg is None:
         return []
@@ -223,9 +195,7 @@ def check_undeclared_verbs(g: Graph) -> list[Answer]:
             for verb in sorted(offered - named)
         ]
 
-    # And the same question one level up: a package addressable as `python -m <pkg>.<noun>`
-    # that no node declares a noun. The rule stated as a rule -- a node absent from the
-    # nounspace may not be a node.
+    # A package addressable as `python -m <pkg>.<noun>` that no node declares a noun.
     out += [
         Answer(
             "",
@@ -249,23 +219,11 @@ def check_undeclared_verbs(g: Graph) -> list[Answer]:
 def check_undeclared_flags(g: Graph) -> list[Answer]:
     """A flag used by more than one command, with no node fixing what it means.
 
-    The missing direction. `check_flags` walks the NODES and asks whether the code agrees, so
-    a flag in use with no node is never visited and never reported.
-
-    **Why more than one site, and not every flag.** A flag used once is that command's
-    own option; a flag used at eight is vocabulary, and an unfixed word is one two
-    commands can quietly come to mean different things by. Requiring a node for every
-    flag would fire on every single-use option on the first run, which is a gate an
-    adopter switches off -- and would fix words that are not shared, which is not what a
-    controlled vocabulary is for.
-
-    Short flags are exempt: `-m`, `-F`, `-v` are terse spellings, and the word they spell is
-    what a node fixes.
+    `check_flags` walks the nodes, so it never sees a flag with no node. A flag used at
+    one site is that command's own option and is skipped. Short flags are exempt.
     """
     documented = set(g.flag_canon) | set(g.flag_local)
-    # No `__main__.py` means no flags in use, so there is nothing a node could be missing
-    # FOR. The audit is not merely empty here -- it cannot run: pointed at a repo with no
-    # package root it fails with an import error that says nothing about vocabulary.
+    # No `__main__.py` means no flags in use; the audit cannot run without a package root.
     combined: dict[str, set[str]] = (
         {flag: set(sites) for flag, sites in _audit.flag_sites(g.root).items()}
         if _audit.has_cli(g.root)
@@ -318,12 +276,7 @@ def index_body(
 ) -> str:
     """Render a tree's index table from its nodes' frontmatter.
 
-    DERIVED, never stored. `DOC_GRAPH.md` forbids writing down what the graph already
-    encodes — children are the inverse of `pnode` and are computed by scanning — and a
-    hand-kept table points at files that no longer exist the moment a node moves.
-
-    The gloss comes from each node's own `summary`, so a node owns its one-line
-    description in the same place it owns its argument.
+    Derived, never stored (`DOC_GRAPH.md`). Each row's gloss is the node's own `summary`.
     """
     table = []
     for path, meta in sorted(
@@ -348,31 +301,15 @@ def index_body(
 def check_index(
     lexicon: Lexicon, under: str, second_key: str, write: bool
 ) -> list[Finding]:
-    # Every other check starts from the list of tuples, and this one correctly does not.
-    # Its subject is a RENDERING of a directory against that
-    # directory -- "does the table in this README still match the nodes beside it" -- and the
-    # answer has to come from the directory or the table could omit a node and agree with
-    # itself. Listing only what the tuples reach would drop the orphan nodes from the
-    # index, which is the one place a reader would otherwise find them.
     """Hold a tree's index table to its nodes, or rewrite it when `write`.
 
-    The duty is the block, and nothing else: a tree whose README carries the INDEX
-    markers has published a derived table and must keep it true, and a tree without them
-    has not. Requiring the block would conscript every adopter that keeps two extension
-    nodes into maintaining a generated table — a duty racecar has and they do not.
-    Deleting racecar's own markers is not a hole this needs to plug: every node declares
-    the tree README as its `pnode`, so a README that stops existing is
-    `check_doc_graph.py`'s finding, stated once where that rule lives.
-
-    The check-vs-write split exploits idempotence: `want` (the regenerated form) is
-    computed once and reused both to detect drift (`rebuilt == text`) and, when `write`,
-    as the thing actually written -- the same shape `black --check` / `gofmt -l` /
-    `terraform fmt -check` use, never a second derivation that could disagree with the
-    first.
+    Reads the directory, not the list of tuples, so orphan nodes are indexed too. Only a
+    README carrying the INDEX markers is checked; a missing README is
+    `check_doc_graph.py`'s finding. The regenerated block is computed once and used both
+    to detect drift and as the text written.
     """
     index = lexicon.at(f"{under}/README.md".lstrip("/"), OWN)
-    # Gathered once: the emptiness test and the table read the same nodes, and each node's
-    # frontmatter is parsed once per call (#54).
+    # Gathered once: the emptiness test and the table read the same nodes.
     indexed = _indexed(lexicon, under)
     if index is None or not indexed:
         return []
@@ -406,11 +343,9 @@ _COMMAND_IN_PROSE = re.compile(r"python -m ([a-z_][\w.]*)((?:\s+[a-z][\w-]*)*)")
 
 
 def address_table(g: Graph) -> tuple[set[str], dict[str, set[str]]]:
-    """`(dotted noun chains, noun -> its verbs)` — every address, FROM the list of tuples.
+    """`(dotted noun chains, noun -> its verbs)` for every address in the list of tuples.
 
-    Rebuilding this from node positions by walking the corpus would be a second answer
-    to a question the list already answers. The chain for the root is the empty string, because
-    that is how `python -m <pkg>` is spelled with nothing after the package.
+    The root's chain is the empty string, as `python -m <pkg>` has nothing after the package.
     """
     root = root_noun(g.lexicon)
     nouns: set[str] = set()
@@ -427,28 +362,17 @@ def address_table(g: Graph) -> tuple[set[str], dict[str, set[str]]]:
 def command_prose_findings(g: Graph, exempt: tuple[str, ...] = ()) -> list[Finding]:
     """Every `python -m <pkg>…` written in prose, checked against the declared tree.
 
-    **A sub-noun takes a DOT and a verb takes a SPACE**, because the launcher is a
-    prefix-stripper over `python -m` and nothing else: `racecar graph.topology check` is
-    `python -m racecar.graph.topology check` with the prefix removed. `ontology` and
-    `topology` have their own `__main__.py`, so they are sub-nouns and
-    `racecar.graph ontology check` is not a thing.
-
-    `check_docs.py` validates a cited PATH; this validates a cited COMMAND.
-
-    The lexicon is what makes it decidable — position is the address, so the tree already
-    knows which segments are nouns.
+    A sub-noun takes a dot and a verb takes a space: `racecar graph.topology check` is
+    `python -m racecar.graph.topology check` with the prefix removed. `check_docs.py`
+    validates a cited path; this validates a cited command.
     """
     nouns, verbs = address_table(g)
     root = g.root
-    # The PACKAGE name, from the graph root's own `name:` -- not the directory, which is
-    # `lexicon` and matches no module. Getting this wrong is silent: every citation reads as
-    # belonging to some other package and the checker returns a confident zero.
+    # The package name, from the graph root's `name:`; the directory is `lexicon`.
     pkg = root_noun(g.lexicon)
     out: list[Finding] = []
-    # `repo_files`, not a private rglob. The shared walk already excludes `.venv`, agent
-    # worktrees and vendored trees; a hand-rolled one re-learns each exclusion by being
-    # wrong about it first, which is why `tests/slow/test_repo_files.py` fails on a fourth
-    # private walk appearing.
+    # `repo_files` holds the shared exclusions; `tests/slow/test_repo_files.py` fails on a
+    # private walk.
     scanned = sorted(repo_files(root, "*.md")) + sorted(repo_files(root, "*.py"))
     for path in scanned:
         rel = path.relative_to(root).as_posix()
@@ -465,8 +389,7 @@ def command_prose_findings(g: Graph, exempt: tuple[str, ...] = ()) -> list[Findi
             head, *tail = dotted.split(".")
             if head != pkg:
                 continue
-            # `addressed` is the dotted noun chain walked so far -- a STRING, unlike the
-            # tuple `chain` above.
+            # `addressed` is the dotted noun chain walked so far, as a string.
             addressed = ".".join(tail)
             if addressed and addressed not in nouns:
                 continue
@@ -491,17 +414,10 @@ def command_prose_findings(g: Graph, exempt: tuple[str, ...] = ()) -> list[Findi
 
 
 def check_stub(row: Row, g: Graph) -> list[Answer]:
-    """Is any node this tuple reaches still a stub — frontmatter, headings, nothing said?
+    """Is any node this tuple reaches still a stub: frontmatter, headings, no prose?
 
-    What stops `--apply` being a green button. A stub that satisfied the gate would make the
-    whole comparison machine-satisfiable, which is P-07's vacuous check: the tool writes the
-    answer and then agrees with it. `--apply` scaffolds the BUCKET nodes — `verb/<word>.md`
-    and `param/<word>.md` — so those are exactly the nodes this has to reach, and it reaches
-    them because the tuple names them.
-
-    The test is CONTENT, not a marker. Authors mark hand-written words `bearing: draft`
-    on purpose, so reporting every draft would hide a real stub among them. Emptiness
-    cannot be gamed the way a field can.
+    `--apply` scaffolds `verb/<word>.md` and `param/<word>.md`, so this reaches those
+    nodes. The test is content, not a marker such as `bearing: draft`.
     """
     written = [str(p) for p in footprint(row, g) if _has_prose(p)]
     empty = [
@@ -520,13 +436,9 @@ def check_stub(row: Row, g: Graph) -> list[Answer]:
 def check_domain(row: Row, g: Graph) -> list[Answer]:
     """Does every node this tuple reaches declare who fixes its word, and section it per domain?
 
-    The subset rule is what makes each projection a rooted DAG rather than a set of fragments:
-    a node whose domains are not a subset of its parent's leaves the parent's OTHER
-    projections with a hole, and the union stays green while the projection does not.
-
-    Only a LEAF owes a section per domain. A container spans domains because its children do —
-    the root README carries `ansible` so `host/` has a parent in the Ansible projection — and
-    that is a structural fact about the tree, not a claim that the word means two things.
+    A node's domains must be a subset of its parent's, so each projection stays a rooted
+    DAG. Only a leaf owes a `## <domain>` section per domain; a container spans domains
+    because its children do.
     """
     if not g.partitioned:
         return answer(row, [], [])
@@ -585,21 +497,10 @@ def _position(node: Path, g: Graph) -> str:
 
 
 def check_required(row: Row, g: Graph) -> list[Answer]:
-    """Does every node this tuple reaches carry what its own declared kind asks of it?
+    """Does every node this tuple reaches carry what its own declared kind requires?
 
-    The ontology doing its job. Without this the `required:` block is decoration:
-    deleting a required field would produce no finding anywhere, because the reader
-    tolerates the absence and `graph.ontology check` is a FIT SCORER — a percentage
-    against a threshold — rather than a per-node gate. A scorer cannot say no about one
-    node.
-
-    A node declaring a kind the ontology does not is a finding too: the kinds are a closed set,
-    so adding one is a decision somebody makes on purpose. Reported per node, it names
-    the node, which is what a reader has to have.
-
-    A RESERVED or RETIRED word owes its kind nothing beyond a replacement. `verb/lint.md` is a
-    verb racecar deliberately does not ship, kept so the control-repo check is never named
-    `lint`, and demanding `params:` of a word with no implementation would force a lie.
+    A kind the ontology does not declare is a finding; the kinds are a closed set. A node
+    with `status:` (reserved or retired) owes only a matching `instead:`.
     """
     if not g.kinds:
         return answer(row, [], [])
@@ -659,25 +560,16 @@ def check_required(row: Row, g: Graph) -> list[Answer]:
 def noun_reaches_code(chain: tuple[str, ...], g: Graph) -> list[Finding]:
     """Does the noun this tuple belongs to reach code, and can anything reach it?
 
-    Two routes, graded INDEPENDENTLY. `scripts/` ships to repos that never installed racecar,
-    so a checker there cannot import the package it grades -- which is why the script layer
-    exists and why a noun can live entirely in it. Having NEITHER is the only failure.
-
-    Independently, because a noun can have both and the vertical's obligations do not lapse
-    because a second route exists. Skipping the vertical whenever a script is present
-    would contradict the coverage table printed above these findings, where `bin` and
-    `cli` are two columns scored separately.
+    A noun reaches code through a vertical, a script under `scripts/`, or both; having
+    neither is the failure. A vertical without an api is a finding even when a script
+    exists.
     """
     if g.pkg is None:
         return []
     module = g.pkg.joinpath(*chain)
     rel = module.relative_to(g.root)
     vertical = (module / "__init__.py").is_file()
-    # A delivered script is addressed `<noun>`, flat, so it can only ever be the route to a
-    # TOP-LEVEL noun. Keying on the LAST segment would make the sub-noun
-    # `graph.topology` look for a script named for `topology` alone -- a file that would
-    # merely share its last segment, and whose presence would silently stop the sub-noun
-    # being graded.
+    # A delivered script is addressed `<noun>`, flat, so it routes only a top-level noun.
     scripted = len(chain) == 1 and (g.root / "scripts" / f"{chain[0]}.py").is_file()
     node = (g.lexicon.own.joinpath(*chain) / "README.md").relative_to(g.root)
 
@@ -712,17 +604,9 @@ def noun_reaches_code(chain: tuple[str, ...], g: Graph) -> list[Finding]:
 def check_implemented(row: Row, g: Graph) -> list[Answer]:
     """Does the tree implement what this tuple declares?
 
-    The core, and the reason the list has to be AUTHORED rather than derived: if a
-    generator wrote these nodes from the CLI, this would compare the CLI to itself.
-
-    Two INDEPENDENT questions, and only one of them is unanswerable for the root. "Does the CLI
-    offer this verb?" is answerable everywhere — the audit keys the root under the bare package
-    name. "Does the noun's api expose it?" is not, because `src/<pkg>/api/` is the `api` NOUN's
-    own vertical rather than the root's, so reading it would grade the root's verbs against a
-    different node's. So the two are guarded separately.
-
-    No guard on an empty `cli`. `offered is None` means "there is no CLI to ask", which
-    `verb_gap` answers by leaving that half unanswered and still asking the api half.
+    The CLI half is asked for every noun, the root included (the audit keys the root under
+    the bare package name). The api half is skipped for the root, because `src/<pkg>/api/`
+    is the `api` noun's vertical. `offered is None` (no CLI) leaves only the api half.
     """
     verb = row.verb
     if verb is None:  # a noun's own row names no command; `grade` never passes one
@@ -732,9 +616,6 @@ def check_implemented(row: Row, g: Graph) -> list[Answer]:
     chain = tuple(row.noun.split(".")) if row.noun != root_noun(g.lexicon) else ()
     module_path = ".".join((g.pkg.name, *chain))
 
-    # The NOUN half, asked here rather than in a function of its own. It is the same question
-    # one level up -- does the tree have what the lexicon names -- and splitting it out
-    # would let the verb half be checked while the noun half is not.
     # Several tuples share a noun, so the same finding arrives several times; `grade` keeps one.
     unreachable = noun_reaches_code(chain, g)
     if unreachable:
@@ -746,9 +627,7 @@ def check_implemented(row: Row, g: Graph) -> list[Answer]:
         else _cli_gap(verb, g.cli.get(module_path))
     )
     if unmet is None:
-        # The PASS case, and it answers rather than staying silent. `implemented` is the
-        # evidence half of `(check, tuple, implemented, missing)`; a check that returned
-        # nothing when it found nothing wrong could not be told from one that never ran.
+        # The pass case returns the evidence rather than nothing.
         return answer(row, [f"python -m {module_path} {row.verb}"], [])
     rel = g.pkg.joinpath(*chain).relative_to(g.root)
     where = row.node.relative_to(g.root) if g.root in row.node.parents else row.node
@@ -769,12 +648,8 @@ def check_implemented(row: Row, g: Graph) -> list[Answer]:
 def check_cuts_across(row: Row, g: Graph) -> list[Answer]:
     """Does a word this tuple uses cut across more than one thing and still have no node?
 
-    Symmetric for verbs and params, because "free-standing" means the same for both: it cuts
-    across. The counts come from the list — a verb's users are the nouns whose tuples carry it,
-    a param's are the `noun verb` pairs that declare it — so nothing is recounted by walking.
-
-    Reporting only. `--apply` writes the FRAME for these nodes and never the prose, and that
-    write belongs to the verb rather than to a grading method.
+    A verb's users are the nouns whose tuples carry it; a param's are the `noun verb` pairs
+    that declare it. Reports only.
     """
     verb = row.verb
     if verb is None:  # a noun's own row uses no word; `grade` never passes one
@@ -809,11 +684,7 @@ def check_cuts_across(row: Row, g: Graph) -> list[Answer]:
 def check_flag_type(row: Row, g: Graph) -> list[Answer]:
     """Does each param this tuple declares have a node that agrees with the code?
 
-    Two questions per param, in the order a reader asks them: is the node well formed, and
-    does the declared `type:` match what the code actually declares for that spelling.
-
-    Whether a local node contradicts canon is not asked here. That is two nodes for one word
-    disagreeing, which `_audit.flag_clashes` reports, as a warning, wherever the two sit.
+    A local node contradicting canon is `_audit.flag_clashes`'s finding.
     """
     out: list[Finding] = []
     agreed: list[str] = []
@@ -826,8 +697,6 @@ def check_flag_type(row: Row, g: Graph) -> list[Answer]:
             where, _, what = malformed.partition(": ")
             out.append(Finding(where, what, "flag-type"))
             continue
-        # A node that contradicts canon is `_audit.flag_clashes`'s finding: two nodes for one
-        # word disagreeing is reported there, as a warning, whichever sides they are on.
         actual = g.flag_types.get(f"--{flag}")
         if actual is None:
             continue  # documented for adopters; this repo has no occasion for it
@@ -852,13 +721,8 @@ def check_flag_type(row: Row, g: Graph) -> list[Answer]:
 def check_flag_collision(row: Row, g: Graph) -> list[Answer]:
     """Does a param this tuple declares carry two incompatible types inside one domain?
 
-    The case the per-domain sections deliberately do NOT cover. Two meanings across two
-    domains is a fact of life and the node carries a section each; two meanings inside one
-    domain is something the owner can and must fix, because racecar can rename its own flag
-    and cannot rename Ansible's.
-
-    `declared_flag_types` maps each flag to a SET of types; this asks whether the set
-    has two members in it.
+    Two meanings across domains get a section each; two inside one domain is the owner's
+    to fix.
     """
     out: list[Finding] = []
     for flag in g.attrs[row].params:
@@ -873,27 +737,19 @@ def check_flag_collision(row: Row, g: Graph) -> list[Answer]:
                     "collision",
                 )
             )
-    # Negative, like `shipped`: it fires only on a spelling with two meanings, so a clean
-    # answer is empty rather than a list of flags that are fine.
+    # Fires only on a clash, so a clean answer is empty.
     return answer(row, [], out)
 
 
 def check_indexed(row: Row, g: Graph) -> list[Answer]:
     """Is every node this tuple reaches carried by its tree's index table?
 
-    The FORWARD half — is the lexicon in the surface — where the surface is the derived table
-    in a tree's README. `docs/lexicon/README.md` and `docs/lexicon/param/README.md` each
-    publish one, and a tree that publishes one has taken on keeping it true.
-
-    Only a tree that carries the INDEX markers is asked. Requiring the block would conscript
-    every adopter with two extension nodes into maintaining a generated table — a duty racecar
-    has and they do not.
+    Only a tree whose README carries the INDEX markers is asked.
     """
     out: list[Finding] = []
     listed_ok: list[str] = []
     for node in footprint(row, g):
-        # A tree's README carries the table; it is not a row in it. Asking for one is asking
-        # the index to list itself.
+        # A tree's README carries the table; it is not a row in it.
         if node.name == "README.md":
             continue
         # The index beside the node, in the node's own home.
@@ -924,12 +780,7 @@ def check_indexed(row: Row, g: Graph) -> list[Answer]:
 
 
 def check_unindexed(g: Graph) -> list[Answer]:
-    """Does any index table carry a row for a node that is not there?
-
-    The REVERSE half — is the surface in the lexicon. A row pointing at a file that moved is
-    the half a forward pass cannot see: every node can be listed and the table still carry
-    rows for files nobody can open.
-    """
+    """Does any index table carry a row for a node that is not there?"""
     out: list[Answer] = []
     domain = (g.selected or (DEFAULT_DOMAIN,))[0]
     for under in ("", "param"):
@@ -967,8 +818,7 @@ def check_unindexed(g: Graph) -> list[Answer]:
 def index_rows(readme: Path) -> set[str] | None:
     """The hrefs an index README's table lists, or None when it publishes no table.
 
-    None and an empty set are different answers and the difference is the whole rule: no
-    markers means no duty, an empty table between markers means a duty being failed.
+    No markers means no duty; an empty table between markers is a duty being failed.
     """
     text = readme.read_text(encoding="utf-8")
     start, end = "<!-- BEGIN INDEX -->", "<!-- END INDEX -->"

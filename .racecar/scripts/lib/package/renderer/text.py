@@ -1,9 +1,7 @@
 """Every package verb's text view, rendered from the record the verb returns.
 
-The one home of what a person reads. `scripts/package.py` and `python -m racecar.package`
-both call a verb for its record and hand the record here, so the two routes print the same
-lines because only this module makes them. `--json` prints the record itself; nothing here
-computes, so every value a line shows is already in that record.
+`scripts/package.py` and `python -m racecar.package` both hand a verb's record here.
+`--json` prints the record itself. Nothing here computes.
 
 Complexity: O(n) in the record's findings
 """
@@ -34,10 +32,7 @@ def create_refused() -> str:
 
 
 def audit(findings: list[dict[str, str]], *, strict: bool) -> str:
-    """`audit`: the findings grouped by rule, then the count and the advisory.
-
-    No header names the RANGE audited: the findings do not carry it.
-    """
+    """`audit`: the findings grouped by rule, then the count and the advisory."""
     if not findings:
         return "check_commit_history: OK"
     by_rule: dict[str, list[dict[str, str]]] = {}

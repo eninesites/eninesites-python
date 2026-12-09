@@ -1,8 +1,7 @@
 """The term scan: a retired word still cited somewhere in the repo.
 
-Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over. A
-caller imports what it needs: the tests, the `lexicon` noun's api and the delivered CLI
-all reach the same functions instead of loading a script.
+Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over. The tests,
+the `lexicon` noun's api and the delivered CLI import these functions.
 
 Complexity: O(T*F), T = terms, F = files scanned for a citation of one
 """
@@ -60,8 +59,7 @@ class Term:
 class Retired:
     """One retired word still cited somewhere in the tree.
 
-    Named for what it IS rather than for being a finding: the grading loop's own record is
-    `Finding`, and one module holding two classes by that name is drift.
+    Not named `Finding`, which is the grading loop's own record.
     """
 
     path: str
@@ -88,9 +86,7 @@ class Retired:
 def raw_kind(path: pathlib.Path) -> str:
     """The `kind:` a node declares, read without parsing it as a term.
 
-    Silent on an undecodable file: this runs BEFORE the term parse, and raising here would
-    replace the caller's own "not valid UTF-8" NomenclatureError with a bare UnicodeDecodeError.
-    A file this cannot read is one the caller is about to report properly.
+    Silent on an undecodable file: the caller's term parse reports it as a NomenclatureError.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -105,32 +101,26 @@ def raw_kind(path: pathlib.Path) -> str:
 def read_terms(lexicon: Lexicon) -> list[Term]:
     """Every term node of the union, as declared. Empty when the lexicon has none.
 
-    The UNION: a word racecar delivers, or retires, binds the repo that receives it.
+    The union: a word racecar delivers, or retires, binds the repo that receives it.
 
-    A node that declares `status:` must also declare `instead:`, and vice versa: a
-    retirement with no replacement tells a reader what to stop writing and not what to
-    write, and a replacement with no status is a rule that never fires. Both are hard
-    errors rather than skipped nodes, for the reason this whole file exists.
+    A node that declares `status:` must also declare `instead:`, and vice versa; either
+    alone is a hard error.
     """
     terms: list[Term] = []
     for entry in lexicon.nodes():
         path = lexicon.path(entry)
-        # NOT a blanket README skip. A noun's README can be the only node that
-        # defines a word -- `host`, `config`. An index or a schema carries
-        # no word.
+        # Not a blanket README skip: a noun's README can be the only node that defines a
+        # word (`host`, `config`). An index or a schema carries no word.
         if raw_kind(path) in {"index", "schema"}:
             continue
         if path.name == "README.md" and not raw_kind(path):
             continue
-        # The nounspace shares this directory with the word trees and is told apart
-        # by `kind:`, which is what the ontology is for. A `command` carries
-        # `command:` and no `name:` -- what a verb MEANS is the word node's business
-        # and lives once, while the command's usage is per-noun.
+        # The nounspace shares this directory with the word trees and is told apart by
+        # `kind:`. A `command` carries `command:` and no `name:`.
         head = raw_kind(path)
-        # A COMMAND node is excluded: `graph/check.md` is an address, and what `check`
-        # MEANS lives once at `verb/check.md`. A noun node is NOT excluded:
-        # `host/README.md` is the only node that defines `host`, so skipping nouns
-        # would leave the word with no node while every gate stays green.
+        # A command node is excluded: `graph/check.md` is an address, and what `check`
+        # means lives at `verb/check.md`. A noun node is kept: `host/README.md` is the only
+        # node that defines `host`.
         if head == "verb" and _is_command(entry, lexicon):
             continue
         where = f"{entry.directory}/{entry.filename}"
@@ -142,9 +132,8 @@ def read_terms(lexicon: Lexicon) -> list[Term]:
         name = meta.get("name")
         if not name:
             raise NomenclatureError(f"{where}: term node declares no `name`")
-        # YAML reads bare `yes`, `no`, `on` and `off` as BOOLEANS. `name: yes` therefore
-        # silently becomes `True`, the retirement of `--yes` matches nothing, and
-        # the gate reports OK. Quote it, and say so.
+        # YAML reads bare `yes`, `no`, `on` and `off` as booleans, so an unquoted
+        # `name: yes` would match nothing.
         if not isinstance(name, str):
             raise NomenclatureError(
                 f"{where}: `name: {name}` parsed as {type(name).__name__}, not a string — "
@@ -163,9 +152,8 @@ def read_terms(lexicon: Lexicon) -> list[Term]:
                 "replacement says what to stop writing but not what to write; a "
                 "replacement with no status is a rule that never fires."
             )
-        # A flag's WORD carries its dashes: `--yes` is retired, the English word "yes"
-        # is not. Keyed on the node's declared kind, never on which directory it sits
-        # in.
+        # A flag's word carries its dashes: `--yes` is retired, the English word "yes" is
+        # not. Keyed on the node's declared kind, never its directory.
         word = f"--{name}" if head == "param" else name
         terms.append(Term(word, where, status, instead))
     return terms
@@ -185,43 +173,28 @@ def _pattern(term: str) -> re.Pattern[str]:
     """
     if term.startswith("-"):
         return re.compile(re.escape(term) + r"(?![\w-])")
-    # Each word is escaped SEPARATELY and rejoined on `\s+`. Escaping the whole term
-    # after substituting the separator would escape the backslash in `\s+` and the
-    # pattern would then only match a literal `\s+` — which is to say a multi-word term
-    # would silently never match, and its retirement would be unenforced while reading
-    # as enforced.
+    # Each word is escaped separately and rejoined on `\s+`; escaping the whole term after
+    # substituting the separator would escape the `\s+` itself.
     spaced = r"\s+".join(re.escape(word) for word in term.split())
     return re.compile(r"(?<![\w-])" + spaced + r"(?![\w-])", re.I)
 
 
 def _needle(term: str) -> str:
-    r"""The lowercase literal that MUST appear in a text for `_pattern(term)` to match.
+    r"""The lowercase literal that must appear in a text for `_pattern(term)` to match.
 
-    A necessary condition, not a sufficient one — which is the whole point. `_pattern`
-    wraps the term in lookarounds and joins multi-word terms on `\s+`, so the first word
-    always appears verbatim; a flag appears whole. Testing `needle in text.lower()`
-    therefore never rejects a real match, and rejects almost every non-match for the price
-    of a C substring scan instead of a regex pass over the file.
-
-    Without it every term runs against every file, and the regex engine cannot know that
-    `lexicon` is absent without walking the text. `str.__contains__` can.
+    A necessary condition, not a sufficient one. `_pattern` joins multi-word terms on `\s+`,
+    so the first word always appears verbatim; a flag appears whole. A substring test on
+    `text.lower()` therefore never rejects a real match, and skips the regex for most files.
     """
     return term.split()[0].lower()
 
 
 def _walk(root: Path) -> list[Path]:
-    """Every file this checker grades, from the ONE shared walk.
+    """Every file this checker grades, from the one shared walk.
 
     `repo_files` skips hidden directories, `__pycache__`, everything `.gitignore` names,
-    and checked-out submodules; none of that is this checker's to know, and every
-    private copy of the rule is one that misses the next addition to it.
-
-    The project's own `ignore-paths` declaration is applied here rather than inside
-    `repo_files`, matching `check_doc_graph.in_scope`: the shared walk does the mechanical
-    skipping, and the caller applies what the project declared. `drafts/` is covered by
-    that declaration.
-
-    Cached because several callers ask the same question.
+    and checked-out submodules. The project's own `ignore-paths` declaration is applied
+    here, as in `check_doc_graph.in_scope`; it covers `drafts/`. Cached.
     """
     if root in _WALK_CACHE:
         return _WALK_CACHE[root]
@@ -242,7 +215,7 @@ _SKILL_CACHE: dict[Path, list[Path]] = {}
 
 
 def skill_dirs(root: Path) -> list[Path]:
-    """Every directory carrying a SKILL.md, sorted. That is what a skill IS on disk."""
+    """Every directory carrying a SKILL.md, sorted."""
     if root not in _SKILL_CACHE:
         _SKILL_CACHE[root] = sorted(
             {p.parent for p in _walk(root) if p.name == "SKILL.md"}
@@ -264,21 +237,12 @@ class _TrieNode:
 
 
 def _owned(root: Path) -> dict[Path, list[Path]]:
-    """Every skill directory to the files it OWNS: its own tree, not its children's skills.
+    """Every skill directory to the files it owns: its own tree, not its children's skills.
 
-    Ownership is "the deepest skill directory above this file", which is a property of the
-    file and is therefore answered once for the whole tree. Asking it the other way round --
-    per skill, filter the walk, and for each file test `any(other in file.parents)` -- is the
-    same question asked `skills x files x nested-skills` times.
-
-    Files under no skill directory belong to nobody and are not returned.
-
-    This is longest-prefix match, the same rule an IP routing table applies to pick its
-    most specific route, in its trie-backed form. A skill directory's `.parts` are
-    inserted as one path down a trie keyed by path segment, terminal nodes marked with
-    the skill they close; placing a file walks its OWN `.parts` down that same trie,
-    remembering the deepest skill-marked node crossed.
-    That is a single O(depth) descent per file, not a scan of every directory.
+    A file belongs to the deepest skill directory above it. This is longest-prefix match on
+    a trie keyed by path segment: each skill directory's `.parts` is inserted, and each file
+    walks its own `.parts` down the trie, keeping the deepest skill-marked node. Files under
+    no skill directory are not returned.
     """
     if root in _OWNED_CACHE:
         return _OWNED_CACHE[root]
@@ -341,9 +305,7 @@ def scan(
     condemned = [(w, _needle(w), _pattern(w)) for w in retired]
     used: dict[str, dict[str, list[str]]] = {}
     found: list[Retired] = []
-    # One read per file. A skill's tree overlaps its neighbours' only through shared
-    # parents, but the same file is reached by several relations below, and reading it
-    # twice to answer two questions about the same bytes is the cost this cache removes.
+    # One read per file: the same file is reached by several relations below.
     texts: dict[Path, tuple[str, str]] = {}
 
     def read(path: Path) -> tuple[str, str]:
@@ -361,11 +323,7 @@ def scan(
     ) -> set[str]:
         """Which terms this text names, beyond those already found.
 
-        `found` is not an optimisation detail leaking out -- the caller is accumulating a
-        SET, so a term already in it cannot change the answer no matter how many more files
-        name it. Skipping those is the difference between testing every term against every
-        file and testing each term until it lands, and the common terms land in the first
-        file of a skill.
+        The caller accumulates a set, so a term already in `found` is not tested again.
         """
         return {
             w
@@ -383,8 +341,7 @@ def scan(
             if _exempt(doc.relative_to(root), _homes(lexicon)):
                 continue
             # Only a term the whole document names can be on one of its lines, so the
-            # per-line walk runs for the retired words that are actually here -- which is
-            # normally none of them, and the loop does not run at all.
+            # per-line walk runs only for those.
             for word in present(condemned, text, low):
                 pattern = _pattern(word)
                 for number, line in enumerate(text.splitlines(), 1):

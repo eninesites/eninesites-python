@@ -129,8 +129,7 @@ def packet(
 ) -> ErrorPacket:
     """An `ErrorPacket` for `code`, its category and `doc_url` filled in.
 
-    Raises `ValueError` for a code the schema does not declare: a packet with a
-    made-up code would read as valid to nobody downstream.
+    Raises `ValueError` for a code the schema does not declare.
     """
     if code not in CODES:
         raise ValueError(f"{code!r} is not an error code in {SCHEMA_ID}")

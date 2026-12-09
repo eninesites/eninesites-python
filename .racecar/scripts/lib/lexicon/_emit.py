@@ -18,11 +18,9 @@ from lib.lexicon.renderer import text
 def emit(document: Any, destination: Path | None) -> None:
     """Write the JSON document to stdout, or to the single file `--output` names.
 
-    `-o`/`--output` is canon for a single-file destination (`docs/lexicon/param/output.md`,
-    the curl precedent); `--target` is the directory form and is a different flag. Naming a
-    file implies JSON here because the document is the only machine-readable thing either
-    phase produces -- and the confirmation line goes to STDERR, so a caller piping stdout
-    gets the document and nothing else either way.
+    `-o`/`--output` names a single file (`docs/lexicon/param/output.md`); `--target` is
+    the directory form. The confirmation line goes to stderr, so stdout carries only the
+    document.
     """
     payload = json.dumps(document, indent=2)
     if destination is None:

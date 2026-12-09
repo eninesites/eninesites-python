@@ -1,19 +1,9 @@
 #!/usr/bin/env python3
 """Enforce arch-python/PYTHON.md §3: the `__main__.py` + `commands()` CLI contract.
 
-Scope is deliberately narrow: this script checks commands only.
-
-WHAT IT DOES NOT CHECK, stated here because the absence is easy to mistake for coverage:
-it grades the command CONTRACT, never which slot a name occupies. `CLI.md` §"Noun or verb"
-holds that rule -- a verb leaf takes no subparser, needing a subparser forces a noun leaf.
-`lexicon.py check` (the nounspace step of `make arch`) asserts the half of it that is
-decidable without English: a node must be a noun the lexicon declares, and a subcommand
-must be one of that noun's declared verbs. What is still unasserted is whether the WORD
-in a noun slot reads as a noun, which is the node that defines it, not an AST.
-
-It does not reimplement §1 (Module Structure) or §2 (Imports) — those are owned by
-`import-linter` (acyclicity, direction) and `check_upward_imports.py` (upward
-imports from business modules). Run those alongside this one.
+This script checks commands only. It does not check which slot a name occupies (CLI.md
+§"Noun or verb"; `lexicon.py check` covers the decidable half), nor §1 or §2, which
+`import-linter` and `check_upward_imports.py` own.
 
 At every node in the CLI tree rooted at `<pkg>` the walker confirms:
 
@@ -35,16 +25,12 @@ At every node in the CLI tree rooted at `<pkg>` the walker confirms:
      - `python -m <pkg> --help` exits 0 at every node.
 4. Each listed child `<pkg>.<name>` is a real, runnable entry point — either a
    sub-package with its own `__main__.py` (recurse into it) or a `.py` module
-   with an `if __name__ == "__main__":` guard. BOTH shapes are read the same
-   way: the module shape gets `parser()` introspection, `subcommands()`, and
-   the no-silent-omission scan exactly as the package shape does.
-5. Registration symmetry: the filesystem under `pkg` is scanned for any
-   direct-child sub-package with a `__main__.py`, or any `.py` module with an
-   `if __name__ == "__main__":` guard, that is NOT in `commands()`. These are
-   orphan CLIs — hidden capabilities that no parent names. §3 is explicit:
-   registration is manual, not dynamic, so an unregistered deeper `__main__.py`
-   is a violation. Orphan sub-packages are descended into so their own subtrees
-   are audited too.
+   with an `if __name__ == "__main__":` guard. Both shapes get `parser()`
+   introspection, `subcommands()`, and the no-silent-omission scan.
+5. Registration symmetry: any direct-child sub-package with a `__main__.py`, or
+   `.py` module with an `if __name__ == "__main__":` guard, that is not in
+   `commands()` is an orphan CLI and a violation (§3: registration is manual).
+   Orphan sub-packages are descended into so their own subtrees are audited too.
 
 # Importable API
 
@@ -53,16 +39,13 @@ At every node in the CLI tree rooted at `<pkg>` the walker confirms:
     from check_cli_commands import audit_cli_tree
     tree = audit_cli_tree("fubar")        # enriched Node, JSON-serialisable
 
-Import it by putting that directory on the path and using the BARE name, never
-`from .racecar/scripts.check_cli_commands import …`. It holds no `__init__.py`, so
-the dotted form gives mypy a second module name for one file and it aborts the
-whole run with "Source file found twice under different module names" before
-checking anything — a caller who follows the documented form breaks their own
-typecheck gate. lexicon.py imports this module the same way, for the same
-reason.
+Import it by the bare name with that directory on the path, never
+`from .racecar/scripts.check_cli_commands import …`: the directory holds no `__init__.py`,
+so the dotted form makes mypy abort with "Source file found twice under different module
+names". lexicon.py imports this module the same way.
 
-Every node in the returned tree carries both the audit affordances AND
-the agent-facing resolutions, side by side:
+Every node in the returned tree carries both the audit affordances and the agent-facing
+resolutions:
 
     {
       # --- audit affordances (§3 enforcement) ---
@@ -79,8 +62,7 @@ the agent-facing resolutions, side by side:
       "args":        [<arg>, ...] | null,           # parser() surface; null when
                                                     # no parser() is exposed. Set on
                                                     # "module" nodes as well as
-                                                    # "package" ones — a leaf is a
-                                                    # leaf whichever shape it took.
+                                                    # "package" ones.
 
       # --- agent-facing resolutions (enrichment, computed once here) ---
       "command":     "python -m <pkg>",             # literal invocation
@@ -98,11 +80,8 @@ the agent-facing resolutions, side by side:
       ] | null,
     }
 
-This is the canonical CLI surface. It is the SINGLE source of enrichment
-— `command` strings, short `role` labels, and parent-supplied
-`description` fields are computed here so downstream consumers don't
-reimplement them. Downstream is free to SUMMARIZE (drop fields, suppress
-empties) for its own needs; downstream does NOT enrich.
+Enrichment (`command`, `role`, `description`) is computed only here; downstream may
+summarize the tree but does not enrich it.
 
 # CLI
 
@@ -126,9 +105,6 @@ Exits 0 if clean, 1 if any violation is found.
 Complexity: O(V+E) DFS over the CLI package/module tree, amortized by import memoization
 """
 
-# This checker is deliberately one module: the length is the honest cost of a single
-# file aggregating the whole CLI-surface audit, accepted rather than dissolved into
-# ceremony.
 # pylint: disable=too-many-lines
 
 from __future__ import annotations
@@ -167,10 +143,7 @@ _PATTERN_LABEL = {
     "unknown": "?",
 }
 
-# Short, role-describing pattern labels used in the agent-facing brief
-# (the `--json` output). The raw `pattern-N` codes are internal to the
-# audit machinery; agents reading the surface want labels that describe
-# the role of the node, not arbitrary numbers.
+# Role-describing labels for the `--json` output; the `pattern-N` codes are internal.
 _BRIEF_PATTERN = {
     "pattern-1": "pure-discovery",
     "pattern-2": "discovery+cli",
@@ -184,14 +157,8 @@ Node = dict[str, Any]
 # ---------- discovery helpers -------------------------------------------- #
 
 
-# Cache of `_import_main` results so a `__main__.py` that crashes at import
-# time doesn't get its side effects replayed every time we ask about it. The
-# structural walk is single-threaded, so no lock is needed. The cache lives
-# for the life of the process — fine because the tool runs one-shot per
-# invocation and each `audit_cli_tree` call sees a stable filesystem.
-# Memoization, applied deliberately to an impure function: `importlib.import_module`
-# has side effects (module-scope code runs once), so the point isn't just avoiding
-# redundant work -- it's avoiding replaying those side effects a second time.
+# Cache of `_import_main` results, so a `__main__.py` with module-scope side effects is
+# imported once per process. The structural walk is single-threaded, so no lock is needed.
 _IMPORT_MAIN_CACHE: dict[str, tuple[ModuleType | None, str | None]] = {}
 
 
@@ -203,13 +170,9 @@ def _import_main(pkg: str) -> tuple[ModuleType | None, str | None]:
     - `(module, None)` — import succeeded.
     - `(None, None)` — no `__main__.py` file: a `ModuleNotFoundError` naming the
       target module or one of its ancestors, which is the only kind that proves absence.
-    - `(None, "<TypeName>: <msg>")` — `__main__.py` exists but raised
-      during import, including a `ModuleNotFoundError` naming a dependency.
-      Any non-`ModuleNotFoundError` exception is captured
-      as a structural violation rather than killed the audit. This shows
-      up when a `__main__.py` does real work at module scope (a separate
-      §3 anti-pattern — code must live behind `main()`, guarded by
-      `if __name__ == "__main__":`).
+    - `(None, "<TypeName>: <msg>")` — `__main__.py` exists but raised during import,
+      including a `ModuleNotFoundError` naming a dependency. Recorded as a structural
+      violation rather than ending the audit.
     """
     if pkg in _IMPORT_MAIN_CACHE:
         return _IMPORT_MAIN_CACHE[pkg]
@@ -219,15 +182,8 @@ def _import_main(pkg: str) -> tuple[ModuleType | None, str | None]:
             None,
         )
     except ModuleNotFoundError as exc:
-        # `ModuleNotFoundError` proves only that SOME import in the chain failed. It is
-        # raised both when `<pkg>/__main__.py` is absent and when it exists and imports a
-        # dependency this interpreter lacks -- and `exc.name` is what tells them apart.
-        # Attributing absence without checking it reports a file that is plainly on disk
-        # as missing, on any repo whose `__main__.py` imports anything outside the stdlib.
-        # The blast radius is not one repo: racecar's SessionStart hook runs this checker
-        # with whatever `python3` is on PATH, so without the check a session opened
-        # outside the project venv is handed a fabricated CLI-contract violation as
-        # authoritative context.
+        # `ModuleNotFoundError` is raised both when `<pkg>/__main__.py` is absent and when
+        # it imports a dependency this interpreter lacks; `exc.name` tells them apart.
         target = f"{pkg}.__main__"
         absent = exc.name is not None and (
             exc.name == target or target.startswith(f"{exc.name}.")
@@ -236,10 +192,7 @@ def _import_main(pkg: str) -> tuple[ModuleType | None, str | None]:
     # Importing an adopter's __main__ runs their code; any failure is data, not
     # a reason to crash the audit.
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        # Anything else — ValueError, ImportError-from-sub-import, KeyError
-        # in module-scope dict lookups, FileNotFoundError from reading config
-        # at import, etc. Record and continue; the violation lands on this
-        # node and recursion proceeds into siblings.
+        # Anything else: record it on this node and continue into its siblings.
         result = (None, f"{type(exc).__name__}: {exc}")
     _IMPORT_MAIN_CACHE[pkg] = result
     return result
@@ -403,15 +356,11 @@ def _args_from_parser(parser_obj: argparse.ArgumentParser) -> list[dict[str, Any
     """Walk parser._actions, returning structured entries for every
     non-help, non-subparser, non-SUPPRESSed action.
 
-    Mutually exclusive groups (constructed via
-    `parser.add_mutually_exclusive_group()`) are emitted as nested
-    `{"oneOf": [...]}` entries — a recognized JSON-Schema/OpenAPI
-    construct — at the position of the group's first member in argparse
-    order. A `required: true` field is attached only when the group is
-    argparse-required (exactly one must be passed); absence means "at
-    most one." Non-mutex `_ArgumentGroup` (visual-grouping only)
-    instances are NOT surfaced — they have no semantic meaning for an
-    agent picking flags.
+    Mutually exclusive groups are emitted as nested `{"oneOf": [...]}` entries (a
+    JSON-Schema/OpenAPI construct) at the position of the group's first member in argparse
+    order. `required: true` is attached only when the group is argparse-required (exactly
+    one must be passed); absence means "at most one". Non-mutex `_ArgumentGroup` instances
+    are not surfaced.
     """
     action_to_group: dict[int, argparse._MutuallyExclusiveGroup] = {}
     for group in parser_obj._mutually_exclusive_groups:
@@ -469,10 +418,9 @@ def _introspect_parser(mod: ModuleType) -> tuple[
     """Call the module's optional `parser()` factory and walk the result.
 
     Returns (top_level_args, subparser_args, violations, advisories). When `parser()`
-    is not defined this is (None, None, [], []) — absence is not a violation
-    in itself; this prototype is opportunistic. If `parser()` exists but
-    raises or returns the wrong type, violations are populated. The advisories are
-    the usage-shape findings, B8 and B9.
+    is not defined this is (None, None, [], []); absence is not a violation. If `parser()`
+    exists but raises or returns the wrong type, violations are populated. The advisories
+    are the usage-shape findings, B8 and B9.
     """
     fn = getattr(mod, "parser", None)
     if fn is None or not callable(fn):
@@ -531,12 +479,7 @@ def _read_subcommands(
 
 
 def _name_violations(names: list[str]) -> list[str]:
-    """Grade the declared verb names: each must be a plain argparse name.
-
-    Split out of `_read_subcommands` so that function keeps one return per way of
-    failing to *read* the declaration, while a complaint about what the declaration
-    SAYS lands here.
-    """
+    """Grade the declared verb names: each must be a plain argparse name."""
     violations: list[str] = []
     bad = [n for n in names if not n or any(c in n for c in (".", " ", "\t", "/"))]
     if bad:
@@ -547,9 +490,8 @@ def _name_violations(names: list[str]) -> list[str]:
     return violations
 
 
-# Seconds a single `python -m <pkg>` probe may take. Generous for an import-heavy tree
-# on a cold cache, and finite, which is the property that matters: the audit fans these
-# out and inherits the slowest one.
+# Seconds a single `python -m <pkg>` probe may take: generous for a cold cache, and finite
+# because the audit waits on the slowest probe.
 PROBE_TIMEOUT = 60
 
 
@@ -585,16 +527,11 @@ def _run(
             env=env,
             cwd=str(sandbox / "cwd"),
             timeout=PROBE_TIMEOUT,
-            # The probe answers "what does this print"; it never answers a question.
-            # Closing stdin turns a node that reads it into an immediate EOF rather than
-            # a wait, which is the common hang and the one a timeout recovers from most
-            # expensively.
+            # Closing stdin turns a node that reads it into an immediate EOF, not a hang.
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired:
-        # A node that does not return is a finding about that node, not a reason for the
-        # audit to stop. Without this the whole gate hangs on one misbehaving entry
-        # point, and a gate that can hang is a gate people learn to skip.
+        # A node that does not return is a finding about that node; the audit continues.
         return subprocess.CompletedProcess(
             args=[sys.executable, "-m", pkg, *args],
             returncode=124,
@@ -840,19 +777,10 @@ def _has_main_guard(source: str) -> bool:
 def _declares_not_a_command(source: str) -> bool:
     """True iff the module's `__main__` guard does nothing but refuse to run.
 
-    `racecar.lib._exit.not_a_command()` is the explicit form of "this module is not a
-    command": it exits 1 in silence, matching what the interpreter already does for a
-    package carrying no `__main__.py`, so an agent probing either shape learns one fact.
-
-    §3 reads a bare `if __name__ == "__main__":` as the declaration "this IS a command"
-    and demands the parent register it. The guard above exists to declare the opposite.
-    Both are the same token, so the BODY has to decide which one is being said — without
-    this, a module is punished for closing the very door §3 wants closed, and the only
-    way to satisfy the checker is to delete the guard and let `python -m <mod>` succeed
-    silently, which is the outcome the guard was added to prevent.
-
-    Deliberately narrow. The body must be that one call and nothing else: a guard that
-    refuses AND does something is doing something, and §3 should still see it.
+    `racecar.lib._exit.not_a_command()` declares "this module is not a command": it exits 1
+    in silence, as the interpreter does for a package with no `__main__.py`. §3 reads a bare
+    `if __name__ == "__main__":` guard as a command the parent must register, so a guard
+    whose body is only that call is exempt. A guard that does anything else is not.
     """
     try:
         tree = ast.parse(source)
@@ -901,10 +829,9 @@ class _ArgparseScan(NamedTuple):
 def _scan_argparse_source(module_file: str) -> _ArgparseScan:
     """Statically scan a __main__.py source for argparse usage.
 
-    The scan parses only the leaf's own source. Names declared via helper
-    functions, imported registries, or dynamic loops are out of reach —
-    they're also out of reach for static declaration in `subcommands()`,
-    so the limitation is symmetric.
+    The scan parses only the leaf's own source. Names declared via helper functions,
+    imported registries, or dynamic loops are out of reach, as they are for
+    `subcommands()`.
     """
     empty = _ArgparseScan(False, False, set(), set())
     try:
@@ -1054,10 +981,8 @@ def _make_node(pkg: str, *, orphan: bool) -> Node:
 def _import_module_node(pkg: str) -> tuple[ModuleType | None, str | None]:
     """Import a runnable `.py` module node; a failure is data, not a crash.
 
-    The counterpart to `_import_main` for the other shape §3 allows a runnable entry to
-    take, and it exists for the same reason: importing an adopter's module runs their
-    code, and a node that will not import is a finding about THAT node rather than an
-    exception that ends the walk before its siblings are ever reached.
+    The counterpart to `_import_main` for a module entry: a node that will not import is a
+    finding about that node, and the walk continues to its siblings.
     """
     try:
         return importlib.import_module(pkg), None
@@ -1069,15 +994,10 @@ def _import_module_node(pkg: str) -> tuple[ModuleType | None, str | None]:
 def _audit_surface(node: Node, mod: ModuleType, pattern: str) -> None:
     """Read a runnable node's argument surface and hold it to §3's contracts.
 
-    Called for BOTH shapes §3 (item 4) allows a runnable entry to take: a sub-package's
-    `__main__.py`, and a `.py` module carrying an `if __name__ == "__main__":` guard.
-
-    The audit is the one walk everything else reads — the verb nodes, the
-    llm-summary spine, and `check_vocabulary.py`, which reads this tree rather than
-    re-walking so that there is one opinion about what the CLI declares — so a surface
-    omitted here is omitted everywhere. The no-silent-omission rule below binds a leaf
-    module as it binds a package: a leaf module is the node kind most likely to
-    construct a parser.
+    Called for both shapes §3 (item 4) allows: a sub-package's `__main__.py`, and a `.py`
+    module carrying an `if __name__ == "__main__":` guard. The verb nodes, the llm-summary
+    spine and `check_vocabulary.py` all read this audit, so a surface omitted here is
+    omitted everywhere.
     """
     # Optional argparse-subparser declaration (Pattern 2 + Pattern 3 only).
     subcommands, subcmd_violations = _read_subcommands(mod)
@@ -1092,12 +1012,9 @@ def _audit_surface(node: Node, mod: ModuleType, pattern: str) -> None:
         for sub_name, _sub_desc in subcommands:
             node["violations"].append(_Probe("sub_help", node["pkg"], sub_name))
 
-    # Opportunistic argparse-parser introspection (prototype). When the
-    # leaf factors its parser construction into a `parser()` factory, walk
-    # the constructed ArgumentParser and emit a structured `args` view on
-    # the node + per-subparser. Authors that haven't refactored to expose
-    # parser() see no `args` field — no violation; this is currently an
-    # opt-in capability while the surface is being prototyped.
+    # Optional argparse introspection: when the leaf exposes a `parser()` factory, walk the
+    # built ArgumentParser and emit a structured `args` view on the node and per subparser.
+    # No `parser()` means no `args` field, and no violation.
     top_args, sub_args, parser_violations, advisories = _introspect_parser(mod)
     node["violations"].extend(parser_violations)
     node["advisories"].extend(advisories)
@@ -1174,8 +1091,7 @@ def _audit_surface(node: Node, mod: ModuleType, pattern: str) -> None:
 def _audit_module_node(node: Node, mod: ModuleType | None) -> None:
     """Finish a leaf runnable module's node: kind, pattern, and its surface.
 
-    One home for what a module node is, so the registered path and the two orphan paths
-    cannot describe the same shape three ways.
+    Shared by the registered path and the two orphan paths.
     """
     node["kind"] = "module"
     node["pattern"] = "pattern-3"
@@ -1206,15 +1122,12 @@ def _descend_broken(node: Node, pkg: str, seen: set[str]) -> None:
         node["children"].append(orphan_node)
 
 
-# A single deterministic per-node audit; its linear shape is clearest unfactored.
 # pylint: disable=too-many-locals,too-many-statements
 def _audit_package(pkg: str, *, orphan: bool, seen: set[str]) -> Node:
     """Audit one package node and recurse into its children. Returns a Node dict.
 
-    `seen` is the standard DFS-with-visited-set cycle guard (CLRS ch. 22): a repeat
-    hit reports the cycle rather than recursing infinitely. Needed because nothing
-    guarantees the CLI "tree" is actually acyclic -- a symlink or a package
-    registering an ancestor as a child would otherwise loop forever.
+    `seen` is a visited set: a symlink or a package registering an ancestor would otherwise
+    recurse forever, so a repeat is reported as a cycle.
     """
     node = _make_node(pkg, orphan=orphan)
 
@@ -1368,10 +1281,8 @@ def audit_cli_tree(root: str, *, max_workers: int | None = None) -> Node:
     to `_DEFAULT_MAX_WORKERS`. Pass `1` to force sequential probes (useful
     when debugging).
 
-    The fan-out below is a scatter-gather: every `_Probe` is submitted to
-    a shared pool at once (scatter), then `_resolve_probes` rejoins each
-    one into its original tree position by identity once every future
-    has settled (gather).
+    The fan-out submits every `_Probe` to one pool, then `_resolve_probes` puts each
+    result back in its tree position by identity once every future has settled.
     """
     tree = _audit_package(root, orphan=False, seen=set())
     probes = _collect_probes(tree)
@@ -1419,9 +1330,6 @@ def findings(
     `audit_cli_tree`), `violations` (that tree's `(pkg, message)` pairs, flattened) and
     `advisories` (its usage-shape findings, the same way).
     `roots` defaults to the same one `main` uses when given no arguments.
-
-    This is the second door into the same work: `main` for the command line, this for
-    a program that wants the audit rather than a printed copy of it.
     """
     resolved = [_resolve_root(r) for r in (roots or [_default_root()])]
     return [
@@ -1438,10 +1346,9 @@ def findings(
 
 
 def render(records: list[dict[str, Any]]) -> str:
-    """The report `main` prints, built from `findings`. One home for the format.
+    """The report `main` prints, built from `findings`.
 
-    Never empty: the audit tree is printed whether or not anything is wrong, because
-    the tree IS the report and the violations are an appendix to it.
+    Never empty: the audit tree is printed whether or not anything is wrong.
     """
     lines: list[str] = []
     for record in records:
@@ -1482,10 +1389,8 @@ def _enrich(node: Node, parent_descriptions: dict[str, str] | None) -> None:
                    `description`. Consumers reading the agent-facing
                    subparsers don't have to construct the invocation.
 
-    This is the SINGLE place enrichment happens, by design. Downstream
-    consumers (SessionStart hook, doc generators, CI) take the
-    enriched tree and summarize for their use case; they do not
-    re-derive these fields themselves.
+    Downstream consumers (SessionStart hook, doc generators, CI) summarize the enriched
+    tree; they do not re-derive these fields.
     """
     pkg = node["pkg"]
     node["command"] = f"python -m {pkg}"

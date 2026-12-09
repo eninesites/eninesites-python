@@ -11,9 +11,8 @@ never a finding.
      non-empty, carries >= 1 ``## `` heading.
   3. ``CLAUDE.md`` — a regular file whose only non-blank line is ``@AGENTS.md``. Claude
      Code auto-reads ``CLAUDE.md``, and the import hands it ``AGENTS.md``'s bytes, once.
-     A symlink is refused: Claude Code loads ``AGENTS.md`` once through it but
-     every file ``AGENTS.md`` imports twice. Any other content is a second home for what
-     ``AGENTS.md`` says (P-02).
+     A symlink is refused (Claude Code would load every file ``AGENTS.md`` imports
+     twice), and so is any other content (P-02).
 
 Advisory (info, never an error, so a repo that has not opted in stays green):
   - README frontmatter declares no ``content_blind`` policy. The docs
@@ -63,10 +62,7 @@ def frontmatter_keys(text: str) -> set[str] | None:
 def frontmatter_scalar(text: str, key: str) -> str | None:
     """Return one top-level frontmatter scalar, stripped of quotes; None if absent.
 
-    Deliberately not a YAML parse. This module reads frontmatter with a regex
-    everywhere else and has no yaml dependency; a scalar on one line is all any
-    caller here needs, and adding a parser for it would be a dependency bought for
-    one string.
+    A one-line regex, not a YAML parse; this module has no yaml dependency.
     """
     block = _frontmatter.block(text)
     if block is None:
@@ -79,9 +75,8 @@ def frontmatter_scalar(text: str, key: str) -> str | None:
 
 
 # The positions a repo may declare in the deploy chain (docs/lexicon/repo/README.md).
-# `command` is absent on purpose: it names the origin, which supplies the chain rather
-# than sitting in it, so the repo carrying the canon declares no mode at all. That makes
-# the exemption structural — no checker needs to know racecar by name.
+# `command` is absent: the origin supplies the chain and declares no mode, so no checker
+# needs to name racecar.
 RACECAR_MODES = ("control", "mission")
 
 
@@ -120,14 +115,8 @@ def check_readme(repo_root: Path, f: Findings) -> None:
 def _check_racecar_mode(text: str, keys: set[str], f: Findings) -> None:
     """Validate `racecar_mode` IF PRESENT. Absence is legal and says nothing.
 
-    Validate-if-present rather than require: a repo declares its position in the deploy
-    chain when it has one, and the repo that supplies the chain has none to declare. So
-    absence cannot be an error without special-casing the canon repo by name, which is
-    exactly the carve-out the structural exemption avoids.
-
-    What this does catch is a typo. `racecar_mode: mision` reads as a declaration and is
-    silently no declaration at all, which is worse than an empty key — a reader believes
-    the position is recorded and a future reader of the fleet cannot find it.
+    The repo that supplies the chain has no position to declare, so absence is legal. A
+    present value must name a real position: `racecar_mode: mision` is an error.
     """
     if "racecar_mode" not in keys:
         return

@@ -4,23 +4,22 @@
 It runs the command lines `_invocations` lists on both trees and reports every one whose
 transcript -- stdout, stderr and exit code -- differs.
 
-**Before is a git ref**, default `HEAD`, checked out in a scratch worktree and run with that
-worktree's `src/` first on the import path. A worktree sharing the parent's virtualenv would
-otherwise import the parent's package, and "before" would be the after code. **After is the
-working tree.** Both run under the repo's own interpreter.
+Before is a git ref, default `HEAD`, checked out in a scratch worktree and run with that
+worktree's `src/` first on the import path, so it never imports the parent's package. After
+is the working tree. Both run under the repo's own interpreter.
 
-**Only the nodes an edit can reach are compared**: those whose static import closure, within
+Only the nodes an edit can reach are compared: those whose static import closure, within
 the package, holds a file that differs between the ref and the working tree, and those whose
 lexicon nodes changed. A change to `lib/cli.py` therefore compares every node. A node whose
 closure imports `racecar.lib._dispatch` also runs checker scripts it names only at run time,
 which no import reaches, so any change under a script directory reaches it too: an edit to
 `scripts/check_docs.py` compares `arch check`, the command that loads it.
 
-**The list is the old code's parser half and the lexicon's declared half.** Generated from the
+The list is the old code's parser half and the lexicon's declared half. Generated from the
 old code and run on the new, a flag or verb the edit removed shows up as a difference; a
 declared line runs only where its spec row lets it (`_invocations`).
 
-**Each line runs isolated, in its own copy of the tree**: every file git sees, copied into a
+Each line runs isolated, in its own copy of the tree: every file git sees, copied into a
 fresh repo, so what a `write` line writes lands in the copy and never in the tree being
 compared, and no line sees what another wrote. `HOME` and `TMPDIR` point at a scratch
 directory, bytecode is not written, and every variable that names a credential -- a token, a
@@ -28,12 +27,10 @@ key, a password, an agent socket -- is left out of the environment, so no line c
 tracker, a bucket or a host that needs one. A declared fixture is the directory inside the copy
 the line runs from.
 
-**Output is normalised** before it is compared -- the tree roots, the scratch paths, dates,
-times, durations and hex ids -- because two honest runs differ in each of those. **What the
-patterns miss is measured rather than guessed**: a line whose transcripts differ runs again on
-both trees, and every transcript line that changed between two runs of the same code is left
-out of the comparison. What is left differs because the code does. The count of lines left out
-is reported with each noun, so an ignored line is never a silent pass.
+Output is normalised before it is compared: the tree roots, the scratch paths, dates, times,
+durations and hex ids. A line whose transcripts differ runs again on both trees, and every
+transcript line that changed between two runs of the same code is left out of the comparison.
+The count of lines left out is reported with each noun.
 """
 
 from __future__ import annotations
@@ -61,8 +58,7 @@ from ._form import _lexicon, audit_tree, package_of
 from ._invocations import Invocation, declared_half, parser_half
 
 _WORKERS = 4
-#: An environment variable that may carry a credential, by name. Matching a harmless one only
-#: removes it from a scratch run; missing a real one is what this exists to prevent.
+#: An environment variable that may carry a credential, by name; matched broadly on purpose.
 _CREDENTIAL = re.compile(
     r"TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|ACCESS_KEY|PRIVATE_KEY|AUTH"
     r"|^AWS_|^GH_|^GITHUB_|^SSH_|^GNUPGHOME$|^GIT_ASKPASS$|^ANTHROPIC_|^OPENAI_",
@@ -443,9 +439,8 @@ def unchanged_or_left(root: Path, noun: str | None = None) -> list[dict[str, str
     """What `upgrade` still owes after a change: each command it made print differently.
 
     A node `upgrade` changed is not done while a command line prints differently than it
-    did at `HEAD`: the change was meant to move code, not to move what a user sees. Where
-    there is no `HEAD` to compare with -- not a git tree, or no commit yet -- the item says
-    the comparison could not run, rather than reading its absence as a pass.
+    did at `HEAD`. Where there is no `HEAD` to compare with, the item says the comparison
+    could not run.
     """
     try:
         found = findings(root, "HEAD", noun)

@@ -1,8 +1,7 @@
 """Writing: the entries `create` and `check --apply` put on disk, and nothing that grades.
 
-Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over. A
-caller imports what it needs: the tests, the `lexicon` noun's api and the delivered CLI
-all reach the same functions instead of loading a script.
+Part of `lib.lexicon`, the package behind `scripts/lexicon.py`. The tests, the `lexicon`
+noun's api and the delivered CLI import these functions directly.
 
 Complexity: O(W), W = nodes written; nothing is read that the caller did not hand over
 """
@@ -27,8 +26,7 @@ from lib.lexicon._nodes import (
 from lib.shared import _frontmatter, _spec
 from lib.shared._root import package_dir, project_name
 
-#: What `create` says when given neither of its two forms. The lexicon writes entries and
-#: never code, so a bare `create` is refused rather than read as a sweep.
+#: What `create` says when given neither of its two forms; a bare `create` is refused.
 CREATE_FORMS = (
     "name what to declare: `--noun N [--verb V [--param P ...]]`, or `--tuple "
     "DOMAIN/NOUN/VERB` as `check` reports it. The lexicon writes no code; "
@@ -37,8 +35,7 @@ CREATE_FORMS = (
 
 
 #: The fields a bucket node's kind requires (the delivered `ontology/verb.md` and
-#: `ontology/param.md`), with the values `create` writes for them. A bucket node written
-#: without them is refused by the `required` check on the next run of the same command.
+#: `ontology/param.md`), with the values `create` writes for them.
 _BUCKET_FIELDS = {
     "verb": {"params": "[]"},
     "param": {
@@ -51,11 +48,7 @@ _BUCKET_FIELDS = {
 
 
 def _stub_node(name: str, kind: str, domains: list[str]) -> str:
-    """Derivable frontmatter and an EMPTY body.
-
-    The meaning cannot be derived, so it is not written. The fields the node's kind
-    requires are, with the values `create` gives a new node of that kind.
-    """
+    """Derivable frontmatter, including the kind's required fields, and an empty body."""
     head = [
         "---",
         f"name: {name}",
@@ -75,14 +68,10 @@ def _stub_node(name: str, kind: str, domains: list[str]) -> str:
 
 
 def scaffold_words(g: Graph, selected: list[str]) -> list[str]:
-    """Write the FRAME for every cut-across word that has no node. `--apply` only.
+    """Write the frame for every cut-across word that has no node. `--apply` only.
 
-    The write half of `cuts_across`, kept apart from it because a grading method never writes
-    and `--apply` authorises rather than filters. Same counts, from the same list, so the
-    report and the write cannot disagree about which words cut across.
-
-    Only BUCKET nodes — `verb/<word>.md` and `param/<word>.md`. A node under a noun mints a
-    tuple, and putting a verb into canon is the one intentional act in this system.
+    Uses the same counts as `check_cuts_across`. Writes only bucket nodes,
+    `verb/<word>.md` and `param/<word>.md`, never a node under a noun.
     """
     made: list[str] = []
     for bucket, users in (("verb", g.verb_users), ("param", g.param_users)):
@@ -99,11 +88,9 @@ def scaffold_words(g: Graph, selected: list[str]) -> list[str]:
 
 
 def parse_tuple(spec: str, lexicon: Lexicon) -> Row:
-    """`domain/noun/verb` — the spelling `check` hands back and `create --tuple` takes.
+    """`domain/noun/verb`: the spelling `check` hands back and `create --tuple` takes.
 
-    Slashes rather than commas so a shell needs no quoting, and three parts because that is
-    what a tuple IS. The node path is derived rather than given: where a declaration goes is
-    the graph's business, not the caller's.
+    The node path is derived from the graph, not given.
     """
     parts = spec.split("/")
     if len(parts) != 3 or not all(parts):
@@ -116,26 +103,15 @@ def parse_tuple(spec: str, lexicon: Lexicon) -> Row:
 
 
 def plan_tuple(row: Row) -> str | None:
-    """What `write_tuple` WOULD create for this tuple, or None because it would not.
-
-    The preview and the act answer the same question, and they have to answer it the same
-    way. Reporting the path unconditionally would tell a caller a node will be created
-    when `write_tuple` declines it for already existing -- a dry run that overstates is
-    worse than none, because it is the run people read before deciding.
-    """
+    """What `write_tuple` would create for this tuple, or None when it would not."""
     return None if row.node.exists() else str(row.node)
 
 
 def write_tuple(row: Row, g: Graph) -> str | None:
     """Put one tuple into canon: write the node that declares it. Returns the path, or None.
 
-    **One of the intentional acts that put entries into canon.** `create --noun` (`declare`)
-    and `derive --apply`, which calls `declare`, are the others, and each writes only when a
-    person runs it by name; no gate writes a node under a noun. A verb the tree implements
-    stays reported and ungraded until a person runs one of them.
-
-    Never overwrites. A node that exists is a declaration somebody made, and this verb's job is
-    to add one rather than to settle what an existing one says.
+    Runs only when a person names it, as do `create --noun` (`declare`) and
+    `derive --apply`. Never overwrites an existing node.
     """
     verb = row.verb
     if verb is None:
@@ -144,21 +120,17 @@ def write_tuple(row: Row, g: Graph) -> str | None:
         )
     if row.node.exists():
         return None
-    # The root node only, not `declare(root=...)`: that would also propose a spec row for a
-    # verb the tree already implements, which is what this verb adopts.
+    # The root node only, not `declare(root=...)`, which would also propose a spec row.
     _root_node(g.lexicon, g.root)
     declare(g.lexicon, row.noun, verb, (), row.domain)
     return str(row.node)
 
 
 def _root_node(lexicon: Lexicon, root: Path) -> list[str]:
-    """Get-or-create the lexicon's root node, with the repo's README as its parent so every
-    node below it is reachable.
+    """Get-or-create the lexicon's root node, with the repo's README as its parent.
 
-    The root noun is named for the one package under `src/`, else for `[project].name`. A
-    repo with no package still serves commands and needs a lexicon (SURFACES.md, "Homes"),
-    and the flat `django` shape has none. The directory's name is never used: a worktree or
-    a clone names it per checkout, so it would write a wrong noun without a word.
+    The root noun is named for the one package under `src/`, else for `[project].name`,
+    never for the directory, which varies per checkout.
     """
     readme = lexicon.own / "README.md"
     if readme.is_file():
@@ -229,17 +201,13 @@ def declare(
 ) -> list[str]:
     """Declare a noun, a verb of it, and the verb's params: get-or-create. Returns what changed.
 
-    With `root`, the repo the lexicon belongs to, it also gets-or-creates the lexicon's root
-    node, and each verb's row in `surface.jsonl` there: `proposed`, with the params the
-    lexicon declares, until a face builds it.
+    With `root`, it also gets-or-creates the lexicon's root node and each verb's row in
+    `surface.jsonl` there (`proposed`, with the lexicon's params, until a face builds it).
 
-    Each node is written only where it is absent, and a verb node that exists gains only
-    the params it does not list, so a second run with the same arguments changes nothing.
-    A sub-noun (`graph.ontology`) declares each noun above it the same way. A param is
-    listed in the verb's `params:` and gets a node at `param/<name>.md` where it has none, with
-    `defined: false` and the type and defaults of a guess (`_param_nodes`) -- except that a
-    word the union already types is written with that type. What any of them means is not
-    derivable, so every summary is a TODO for a person to write.
+    Idempotent: each node is written only where absent, and an existing verb node gains
+    only the params it does not list. A sub-noun (`graph.ontology`) declares each noun above
+    it. A param is listed in the verb's `params:` and gets a node at `param/<name>.md` where
+    it has none (`_param_nodes`). Every summary is a TODO for a person to write.
     """
     if params and verb is None:
         raise LexiconError(f"{noun}: a param belongs to a verb; name one with --verb")
@@ -283,8 +251,7 @@ def _spec_row(
 ) -> list[str]:
     """Get-or-create the verb's row in the repo's `surface.jsonl`.
 
-    A `proposed` row takes the params the lexicon declares for the verb; a built row's
-    params are its function's, which the face that built it wrote, so they are left alone.
+    A `proposed` row takes the params the lexicon declares; a built row is left alone.
     """
     group = _spec.ROOT_GROUP if noun == root_noun(lexicon) else noun
     spec = _spec.spec_path(root)
@@ -304,9 +271,7 @@ def _spec_row(
 def _known_type(lexicon: Lexicon, name: str) -> str | None:
     """The `type:` an existing node for `name` declares, or None where none does.
 
-    Looked up in the union, home by home in precedence order, taking the first node that
-    declares a type. So a word racecar delivers, such as `json`, keeps its type in a repo
-    with no racecar checkout.
+    Searched across the union in precedence order, so a delivered word keeps its type.
     """
     position = f"param/{name}.md"
     for entry in (e for e in lexicon.entries if e.position == position):
@@ -317,11 +282,10 @@ def _known_type(lexicon: Lexicon, name: str) -> str | None:
 
 
 def _param_tree(tree: Path, domain: str) -> list[Path]:
-    """The `param/` tree's own node, written the first time a param node lands in it.
+    """The `param/` tree's own README, written the first time a param node lands in it.
 
-    Every param node names `README.md` beside it as its parent, so a tree without one
-    leaves each node pointing at nothing, which `check_doc_graph.py` refuses. The node
-    carries no index table: a table is a duty only where a README publishes one.
+    Every param node names it as its parent (`check_doc_graph.py`). It carries no index
+    table.
     """
     readme = tree / "README.md"
     if readme.exists():
@@ -335,12 +299,9 @@ def _param_tree(tree: Path, domain: str) -> list[Path]:
 def _param_nodes(lexicon: Lexicon, domain: str, params: list[str]) -> list[Path]:
     """Write `param/<name>.md` for each param that has no node yet. Returns what it wrote.
 
-    A node that exists is left exactly as it is, so the second verb to take a word takes it
-    the way the first did. What a `create` writes is a guess and says so: `required: false`,
-    `position: []`, and `defined: false` until a person sets them, and `type: string` unless
-    a node the lexicon already reads types the word (`_known_type`). A local node may
-    extend canon and may not redefine it, so writing `string` for a word canon calls
-    `boolean` would make the lexicon check refuse the node `create` just wrote.
+    An existing node is left as it is. A new node is a guess: `required: false`,
+    `position: []`, `defined: false`, and `type: string` unless a node the lexicon already
+    reads types the word (`_known_type`), so it never contradicts canon.
     """
     written: list[Path] = []
     for name in params:

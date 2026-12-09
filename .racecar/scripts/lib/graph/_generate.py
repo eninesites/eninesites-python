@@ -1,10 +1,8 @@
 """The `generate` verb: project this repo's graphs into the README's `## Graphs` block.
 
-**Counts are derived; the shape is authored.** Every count comes from the artifact that
-already owns it, and which graph feeds which is authored in each graph node's `edges:` and
-then checked: every edge names the file that implements it, and a missing file is a
-finding. `scripts/graph.py` carries the full argument, beside the parser this verb is
-reached through.
+Every count comes from the artifact that already owns it. Which graph feeds which is
+authored in each graph node's `edges:`; every edge names the file that implements it,
+and a missing file is a finding.
 
 Part of `lib.graph`; `scripts/graph.py` parses the command line and calls `main`. `run`
 grades the declarations and either reads the graphs (`--json`) or renders, compares and,
@@ -58,11 +56,7 @@ def _refuse(
     as_json: bool,
     output: Path | None,
 ) -> None:
-    """Every reason this verb declines before it reads anything, raised as `Refused`.
-
-    Separated from the work so `run` states the run and this states the refusals --
-    the alternative was one function whose exits outnumbered its steps.
-    """
+    """Every reason this verb declines before it reads anything, raised as `Refused`."""
     if not docs:
         raise Refused(
             [
@@ -74,9 +68,7 @@ def _refuse(
     if root is None:
         raise Refused(["graph: no repo root found"], 1)
     if path is not None and path.resolve() != readme.resolve():
-        # Refused BY NAME rather than silently skipped: a caller who narrowed to the wrong
-        # path has made a mistake, and a run that reports success having written nothing
-        # is the same defect as writing the wrong thing.
+        # Refused by name rather than silently skipped.
         raise Refused(
             [
                 f"graph generate: {path} declares no producer for this command; "
@@ -85,9 +77,7 @@ def _refuse(
             2,
         )
     if output is not None and not as_json:
-        # A usage error rather than an ignored flag. The prose report is a verdict for a
-        # person at a terminal; there is no non-JSON artifact a file could hold, so a run
-        # that accepted `-o` and wrote nothing would report success having done nothing.
+        # A usage error: `-o` only applies under `--json`.
         raise Refused(
             [
                 "graph generate: --output requires --json; there is no non-JSON report to "
@@ -98,12 +88,9 @@ def _refuse(
 
 
 def _graphs(root: Path, only: str | None) -> list[dict[str, Any]]:
-    """Every declared graph: its authored shape, its nodes, and its edges.
+    """Every declared graph: its authored shape, its nodes, and its edges, in full.
 
-    Nodes and edges in full rather than their sizes, because the sizes are what the prose
-    table already shows and a machine-readable rendering that carried only them would be
-    the same reduction in another syntax. `edges: None` keeps its meaning -- the set cannot
-    be derived -- and is distinct from `[]`.
+    `edges: None` means the set cannot be derived, distinct from `[]`.
     """
     reads = read_all(root)
     rows = []
@@ -133,10 +120,9 @@ def _graphs(root: Path, only: str | None) -> list[dict[str, Any]]:
 def _grade(root: Path) -> list[str]:
     """Every author error in `docs/graphs/`, before anything reads a graph.
 
-    Three questions, each about the DECLARATIONS rather than about the graphs they
-    describe: `edge_findings` asks whether each declared inter-graph edge names a file
-    that exists, `malformed` whether each declaration carries the fields its kind
-    requires, and `unresolvable` whether each `reader:` names code that is there.
+    `edge_findings`: each declared inter-graph edge names a file that exists.
+    `malformed`: each declaration carries the fields its kind requires.
+    `unresolvable`: each `reader:` names code that is there.
     """
     declared = declarations(root)
     return edge_findings(root) + malformed(declared) + unresolvable(declared)
@@ -146,11 +132,8 @@ def _write_block(
     root: Path, readme: Path, *, graph: str | None, apply: bool
 ) -> dict[str, bool]:
     """The prose path: render the `## Graphs` block, compare it, and write it under
-    `apply`.
-
-    Split from `run` so that function states the run -- refuse, grade, render -- while
-    this one owns the block's own verdict: `stale` whether the block differed, `wrote`
-    whether it was rewritten, and `applied` whether writing was asked for.
+    `apply`. Returns `stale` (the block differed), `wrote` (it was rewritten), and
+    `applied` (writing was asked for).
     """
     graphs = build(root)
     if graph is not None:
@@ -189,11 +172,10 @@ def run(
     """`generate --docs`: grade the declarations, then read the graphs or render the block.
 
     `root` absent is the repo holding the working directory. Under `as_json` the record is
-    `{"graphs": [...]}`, one row per declared graph, and nothing is written -- a
-    machine-readable dump of what is there is not a claim about whether it is right. Without
-    it the record is the block's verdict, `{stale, wrote, applied}`, and `apply` rewrites a
-    stale block. `output` is where `main` writes the JSON; it is read here only to refuse it
-    without `as_json`. Raises `Refused` for every reason the verb declines.
+    `{"graphs": [...]}`, one row per declared graph, and nothing is written. Without it the
+    record is the block's verdict, `{stale, wrote, applied}`, and `apply` rewrites a stale
+    block. `output` is read here only to refuse it without `as_json`. Raises `Refused` for
+    every reason the verb declines.
     """
     root = root if root is not None else find_repo_root(Path.cwd())
     readme = (root or Path.cwd()) / "README.md"
@@ -209,9 +191,7 @@ def run(
             return {"graphs": _graphs(root, graph)}
         return _write_block(root, readme, graph=graph, apply=apply)
     except ReadError as exc:
-        # Refused rather than rendered: a row built from a graph nobody could read would
-        # print a count the tree does not have, and `absent` would say the source is
-        # missing when it is there and broken. Nothing is written.
+        # Refused: a graph nobody could read; nothing is written.
         raise Refused([f"graph: {exc}"], 1) from exc
 
 
@@ -228,10 +208,7 @@ def main(
 ) -> int:
     """Run `generate --docs` and print its record: the graphs as JSON, or the verdict.
 
-    `--apply` and `--strict` COMPOSE: the block is rewritten AND the run exits non-zero,
-    because the tree was wrong when it started. That is the formatter convention pre-commit
-    already relies on, and it is what stops a caller having to keep one run's output for
-    the next.
+    `--apply` and `--strict` compose: the block is rewritten and the run exits non-zero.
     """
     try:
         record = run(

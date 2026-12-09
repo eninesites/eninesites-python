@@ -2,8 +2,6 @@
 
 Every racecar reader of a markdown file goes through `parse` (or `read`) and asks the document
 what it wants: its text lines, headings, title, sections or links. None splits a file itself.
-When each reader skipped the frontmatter and the fences its own way, most did not, and a YAML
-comment such as `# a note` above a README's real `# Title` was read as the title.
 
 A line is in one region:
 

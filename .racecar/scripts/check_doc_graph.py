@@ -10,17 +10,15 @@ it to three rules:
                existing in-scope Markdown file.
 - **dag**      the graph assembled from all ``pnode`` edges is acyclic.
 - **consistency**  where a doc's body carries an ``Accessed via [X](path)`` link,
-               ``path`` is among its declared ``pnode`` (the prose is the human
-               echo of the machine edge; the two must agree).
+               ``path`` is among its declared ``pnode``.
 
 A doc with ``pnode: []`` is a root. Exit 0 when clean, 1 on any finding.
 
-Deterministic, stdlib plus PyYAML (already a dev dependency); no model calls.
+Deterministic, stdlib plus PyYAML; no model calls.
 
 Complexity: O(V+E) for graph assembly and the acyclic-case DFS walk (V=doc nodes,
-E=pnode/see_also edges), but cycle-loop reconstruction in `_cycle_findings` is
-unamortized -- many long back-edges into one still-active ancestor degrade it to O(V^2)
-worst case (confirmed empirically).
+E=pnode/see_also edges); cycle-loop reconstruction in `_cycle_findings` is O(V^2) worst
+case.
 """
 
 from __future__ import annotations
@@ -49,17 +47,11 @@ EXCLUDED_DIR_PARTS = {
 }
 EXCLUDED_PATHS = {
     Path("docs/summary"),
-    # racecar-create-server regenerates server/docs/api/ from the Interface
-    # Manifest on every run. A hand-maintained `pnode` there would be overwritten
-    # by the next generation, so the graph does not police generated surface docs
-    # -- the same reason docs/summary is exempt.
+    # racecar-create-server regenerates server/docs/api/ from the Interface Manifest.
     Path("server/docs/api"),
 }
 # The project's own out-of-scope declarations ([tool.pylint.MASTER].ignore-paths),
-# shared with check_docs / check_file_placement. An adopter's content trees
-# (a `data/` payload, `server/curricula/` fixtures) are markdown CONTENT, not
-# project docs, and are exempted here exactly as they are for the other
-# doc-coherence checkers -- so the doc graph polices docs, not payload.
+# shared with check_docs / check_file_placement.
 IGNORE_PATTERNS = ignore_patterns()
 """The cwd's patterns, kept for callers that import this name directly.
 
@@ -76,12 +68,7 @@ _PATTERNS_BY_ROOT: dict[Path, tuple[re.Pattern[str], ...]] = {}
 
 
 def _ignore_for(root: Path) -> tuple[re.Pattern[str], ...]:
-    """`ignore_patterns` for `root`, compiled once per root.
-
-    Keyed by root rather than global because `in_scope` is given a root per call and must
-    answer about THAT tree. Cached because the patterns are read off disk and `in_scope`
-    is called once per doc.
-    """
+    """`ignore_patterns` for `root`, compiled once per root."""
     if root not in _PATTERNS_BY_ROOT:
         _PATTERNS_BY_ROOT[root] = ignore_patterns(root)
     return _PATTERNS_BY_ROOT[root]
@@ -103,10 +90,8 @@ def accessed_via(text: str) -> str | None:
 def in_scope(path: Path, root: Path) -> bool:
     """A tracked Markdown doc that participates in the graph.
 
-    An agent-instruction file (`AGENT_DOC_NAMES`) is machine baseline; SKILL.md
-    files are skill definitions with their own frontmatter schema. Both are exempt
-    (a SKILL.md may still be a pnode *target*, it just does not declare its own
-    edge here).
+    An agent-instruction file (`AGENT_DOC_NAMES`) and SKILL.md files are exempt (a
+    SKILL.md may still be a pnode target).
     """
     if path.name in AGENT_DOC_NAMES or path.name == "SKILL.md":
         return False
@@ -123,9 +108,8 @@ def in_scope(path: Path, root: Path) -> bool:
 def graph_edges(text: str) -> tuple[list[str] | None, list[str]]:
     """Read `pnode` (the parent list) and `see_also` from the frontmatter block.
 
-    Each key is read by `_frontmatter.value`, from its own lines only, so a doc whose
-    other frontmatter is not strict YAML (several SKILL.md files carry an unquoted colon
-    in `description:`) still validates. Returns (pnode, see_also); pnode is None when
+    Each key is read by `_frontmatter.value` from its own lines, so other non-strict YAML
+    in the frontmatter does not break it. Returns (pnode, see_also); pnode is None when
     the doc has no frontmatter `pnode`.
     """
     return _as_list(_frontmatter.value(text, "pnode")), (
@@ -151,10 +135,8 @@ is a property of the node.
 def bearing(text: str) -> str | None:
     """Read the `bearing` scalar from frontmatter, or None when absent.
 
-    Read by `_frontmatter.value`, like `graph_edges`, so a doc whose other frontmatter
-    is not strict YAML still resolves this key. Anything but a scalar (a list, a
-    mapping) is returned as its text and reported by the caller as an unknown value
-    rather than silently accepted.
+    Read by `_frontmatter.value`, like `graph_edges`. A non-scalar is returned as its text
+    and reported by the caller as an unknown value.
     """
     found = _frontmatter.value(text, "bearing")
     if found is None or found == "":
@@ -185,11 +167,8 @@ def main() -> int:
         rel = doc.relative_to(root)
         text = doc.read_text(encoding="utf-8")
 
-        # `bearing` is validated when present and merely counted when absent.
-        # Requiring it outright would red-gate every adopter whose docs lack it,
-        # for a key whose whole value is a considered per-doc judgement -- and a
-        # gate that forces snap decisions produces wrong ones. The count is
-        # reported at the end so the gap stays visible instead of forgotten.
+        # `bearing` is validated when present and counted when absent; the count is
+        # reported at the end.
         weight = bearing(text)
         if weight is None:
             unweighted.append(rel)
@@ -250,31 +229,11 @@ def main() -> int:
 def _cycle_findings(edges: dict[Path, list[Path]]) -> list[str]:
     """Report each pnode cycle once, by an explicit-stack DFS on the parent relation.
 
-    Iterative rather than recursive on purpose: an ordinary deep `pnode` hierarchy
-    recurses exactly as deep as a cycle would (this function cannot tell "still walking
-    a long chain" from "walking a cycle" until one terminates), and Python's default
-    recursion limit would turn a large-but-acyclic doc tree into an unhandled
-    `RecursionError` instead of the clean pass or `pnode cycle: ...` finding this
-    exists to report. An explicit stack has no such ceiling; it is bounded by
-    available memory, not by Python's call-stack depth.
-
-    `came_from` is a parent-pointer map (DFS-tree predecessor, not `pnode`'s parent --
-    the two are opposite directions of the same edge), not a path carried on every
-    frame. Copying a path on every push is O(depth) work per push and makes a single
-    long chain O(depth^2) in both time and memory. `came_from` makes each push O(1);
-    the loop is reconstructed by walking it backward, O(depth), but only once, only
-    when a cycle is actually found.
-
-    Each stack frame is `(node, that node's parents still to examine)`. `remaining` is
-    a `deque`, consumed from the left in O(1) (a plain list's `pop(0)` is O(remaining
-    length), which would reintroduce quadratic cost for a node with an unusually long
-    parent list); a frame with an empty deque is the signal to mark DONE and backtrack.
-
-    `color` (`_UNVISITED`/`_ACTIVE`/`_DONE`) is the standard CLRS white/gray/black DFS
-    marking, and a cycle is exactly a back edge: an edge to a node still `_ACTIVE` (on
-    the current DFS stack), as opposed to one already `_DONE`. This is not Tarjan's
-    SCC algorithm -- Tarjan adds a low-link array to group whole strongly-connected
-    components; this function only reports each individual back edge as a cycle.
+    Iterative, so a deep acyclic hierarchy cannot hit Python's recursion limit.
+    `came_from` is a parent-pointer map (DFS-tree predecessor); the loop is reconstructed
+    from it only when a cycle is found. Each stack frame is `(node, deque of parents
+    still to examine)`; an empty deque marks the node DONE. `color` is CLRS
+    white/gray/black marking; a cycle is a back edge to an `_ACTIVE` node.
     """
     findings: list[str] = []
     color: dict[Path, int] = {}

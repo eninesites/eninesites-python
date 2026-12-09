@@ -1,48 +1,24 @@
 #!/usr/bin/env python3
 """Commit-msg gate: the subject and body stay within shared/COMMITS.md's budget.
 
-Enforces shared/COMMITS.md "Format" (subject length) and "Body" (prose ceiling).
-The message is only available at commit-msg time, so this is a `commit-msg`-stage
-hook, alongside check_version_bump.py.
+Enforces shared/COMMITS.md "Format" (subject length) and "Body" (prose ceiling) at the
+`commit-msg` stage, alongside check_version_bump.py. The 72-column wrap is not checked.
 
-The 72-column wrap COMMITS.md asks for is deliberately NOT gated. It is a writing
-convention, and gating it fails commits over one or two characters — a rule
-that reads as a wall is a defect in the rule (PRINCIPLES.md R-06), and every
-marginal failure dilutes the one below that matters.
+  1. The subject is at most 72 characters.
+  2. The body's prose is at most 12 non-blank lines. COMMITS.md asks for 5 and states
+     both numbers. The count is lines, so it applies to prose and bullet bodies alike.
 
-Two rules, and only the first is absolute:
-
-  1. The subject is at most 72 characters. A longer one truncates in
-     `git log --oneline`, in every forge's list view, and in `git shortlog`.
-     There is no legitimate instance, so it gates.
-
-  2. The body stays short. COMMITS.md asks for 5 lines; this gate fails above
-     12, and the gap is deliberate — a rule aimed at judgment and a gate aimed
-     at abuse should not be the same number, and COMMITS.md states both so the
-     prose and the contract do not disagree (PRINCIPLES.md R-02).
-
-     Bodies that read well run 5 to 10 lines; a CHANGELOG.md entry pasted
-     into the commit body, a second home for one narrative (P-02), runs 14 to
-     19. The threshold sits in the gap, so it
-     catches the dump and never argues with a good message.
-
-     The count is lines, not sentences, so it applies unchanged to both body
-     shapes COMMITS.md allows: an argument in prose, or an interface inventory
-     in verb-first bullets. For the inventory the ceiling reads as a second
-     signal — past roughly eight bullets the commit is doing more than one
-     thing, and the answer is to split it, not to trim the list.
-
-Footers are excluded from the prose count: `Bump version to X.Y.Z.`, the
-`BREAKING CHANGE:` block, and the git trailers (`Co-Authored-By:`, `Signed-off-by:`,
-`Reviewed-by:`, ...). A breaking change must be free to explain itself.
+Footers are excluded from the prose count: the `BREAKING CHANGE:` block and the git
+trailers (`Co-Authored-By:`, `Signed-off-by:`,
+`Reviewed-by:`, ...).
 
 Comment lines (`#`), the `git commit --verbose` diff, and a `scissors` section are
-stripped before anything is measured, exactly as git itself would strip them.
+stripped before anything is measured, as git strips them.
 
 Usage (invoked by pre-commit at the commit-msg stage):
     python scripts/check_commit_message.py <commit-msg-file>
 
-Exit 0 when the message conforms (or the gate does not apply), 1 on a violation.
+Exit 0 when the message conforms (or the check does not apply), 1 on a violation.
 
 Complexity: O(n), n = lines in the commit message
 """
@@ -60,11 +36,8 @@ SUBJECT_MAX = 72
 BODY_PROSE_MAX = 12
 
 
-#: Public because `bump_version.py` writes the footer this reads, and loads it from here
-#: rather than keeping a copy: two patterns would disagree on what a trailer is.
 FOOTER_RE = re.compile(
-    r"^(BREAKING[ -]CHANGE:|Bump version to \d+\.\d+\.\d+\.$"
-    r"|[A-Za-z][A-Za-z-]*-by:|Refs:|Closes:|Fixes:)",
+    r"^(BREAKING[ -]CHANGE:|[A-Za-z][A-Za-z-]*-by:|Refs:|Closes:|Fixes:)",
 )
 
 
@@ -81,12 +54,7 @@ def split_message(lines: list[str]) -> tuple[str, list[str]]:
 
 
 def prose_lines(body: list[str]) -> list[tuple[int, str]]:
-    """Body lines that count against the ceiling: everything above the footers.
-
-    The first footer ends the prose. A footer cannot be followed by more prose in
-    a well-formed message, and treating it that way keeps the rule simple enough
-    to predict without running it.
-    """
+    """Body lines that count against the ceiling: everything above the first footer."""
     out: list[tuple[int, str]] = []
     for offset, line in enumerate(body):
         if FOOTER_RE.match(line.strip()):
@@ -120,8 +88,8 @@ def check(text: str) -> list[str]:
             f"line {prose[BODY_PROSE_MAX][0]}: body runs {len(prose)} lines, "
             f"over the {BODY_PROSE_MAX} allowed (COMMITS.md Body, which asks for 5). "
             f"If this is an interface inventory, the commit is doing more than "
-            f"one thing — split it. If it is the change's narrative, its one "
-            f"home is CHANGELOG.md, not the commit body."
+            f"one thing — split it. If it is the change's narrative, keep the "
+            f"argument and cut the retelling (COMMITS.md Body)."
         )
     return problems
 

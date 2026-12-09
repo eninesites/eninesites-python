@@ -25,16 +25,12 @@ says `kind: noun`.
 
 ## Why it requires nothing of its own
 
-A noun owes exactly what the joining corpus's own `base` already demands of every node — a
-name, a kind, a domain, a summary, a parent, a bearing — and nothing further. Its two other
-facts are not fields:
+A noun owes what the joining corpus's `base` demands of every node — a name, a kind, a
+domain, a summary, a parent, a bearing — and nothing further. Its two other facts are not
+fields:
 
 - **What it contains** is its position. A noun's verbs are the `*.md` beside its
-  `README.md`, and its sub-nouns are the directories under it; nothing about a verb is
-  stored on the noun, so there is no `verbs:` list to require and none to let drift.
-- **Which tier it may sit at** is the corpus's declared topology's, not this file's. The
-  ontology says a noun is a thing; the topology says where a noun is allowed to sit.
-  Requiring a field here to restate the containment rule would give one fact two homes.
+  `README.md`, and its sub-nouns are the directories under it. There is no `verbs:` list.
+- **Which tier it may sit at** is set by the corpus's declared topology, not this file.
 
-The discriminator does the work a directory name cannot. `graph/` holds a noun and its
-commands; a node declaring `kind: noun` is one whatever it is filed under.
+A node declaring `kind: noun` is a noun whatever directory it is filed under.

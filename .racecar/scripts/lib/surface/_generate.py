@@ -1,18 +1,14 @@
 """`generate --surface cli --docs`: the README's `## CLI` block, and which verbs lack `output()`.
 
-Both are renderings of the CLI code, not of the lexicon, which is why they live with the noun
-that builds faces. The lexicon declares, lists and checks entries and writes nothing else, and
-every lexicon node is written by a person.
+Both render the CLI code, not the lexicon.
 
 The block is the CLI audit's own rendering (`check_cli_commands.render_tree`), so the README
-shows byte for byte what `make arch` audits and there is no second renderer to drift. The
-audit runs in a child process with the repo's `src` on its path: a repo is graded without
-importing it into this interpreter, and a second repo's `acme` is never the first one's.
+shows byte for byte what `make arch` audits. The audit runs in a child process with the
+repo's `src` on its path: a repo is graded without importing it into this interpreter, and
+a second repo's `acme` is never the first one's.
 
-The presweep answers two questions the block's run can answer on the way: which declared verbs
-render no schema because their leaf declares no `output()`, and which leaves could not be
-loaded to ask. The two are kept apart, because a leaf that raised on load declares schemas
-nobody could read, and saying `no output()` about it would send the reader to write them.
+The presweep reports which declared verbs render no schema because their leaf declares no
+`output()`, and, separately, which leaves could not be loaded to ask.
 """
 
 from __future__ import annotations
@@ -63,8 +59,7 @@ def cli_block(root: Path) -> str:
 def _splice(existing: str, section: str) -> str:
     """`existing` with `section` between the markers, by the one splice helper racecar has.
 
-    A README missing either marker comes back unchanged: markers are seeded by a person, and
-    a run that cannot find them writes nothing rather than appending a second block.
+    A README missing either marker comes back unchanged.
     """
     block = importlib.import_module("lib.shared._readme_block")
     spliced: str = block.splice(existing, CLI_BEGIN, CLI_END, section)
@@ -95,8 +90,7 @@ def _outputs(source: Path) -> tuple[set[str], str]:
 
 def presweep(root: Path) -> tuple[list[str], list[str]]:
     """`(no_output, unreadable)`: declared verbs whose leaf declares no schema for them, and
-    leaves that could not be loaded to ask. Reported, never fatal: `output()` is authored by
-    hand, and the list is how anyone learns which are left."""
+    leaves that could not be loaded to ask. Reported, never fatal."""
     src = package_root(root) / package_of(root)
     no_output: list[str] = []
     unreadable: list[str] = []
@@ -124,8 +118,7 @@ def docs(root: Path, surface: str, *, apply: bool = False) -> dict[str, Any]:
 
     For `cli`, the README block and the presweep; `state` is `current`, `stale` or
     `written`. Any other face, or a repo with no CLI to render, generates no docs here,
-    which `state: none` says. A README without the markers is left as it is: a block
-    exists because a person seeded its markers, and a run does not append one.
+    which `state: none` says. A README without the markers is left as it is.
     """
     nothing: dict[str, Any] = {
         "readme": None,

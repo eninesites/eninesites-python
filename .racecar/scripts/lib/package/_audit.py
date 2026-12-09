@@ -26,20 +26,12 @@ def run(
 ) -> list[dict[str, str]]:
     """The audit's findings, each `{severity, subject, rule, message}`.
 
-    `_commit_history.Finding.subject` is the commit's OWN message-subject line (e.g. "fix:
-    x"), not this shape's `subject` (the finding's identity -- which commit). Mapped:
-    `Finding.sha` becomes the identity, and `Finding.subject` has no field of its own
-    here, so it is folded into `message` ahead of `detail` rather than dropped --
-    `audit_history` sets it to "" for a whole-log finding (e.g.
-    `released-version-unrecorded`) with no single commit subject.
-
-    Every rule here is a real violation of an already-canonical convention (COMMITS.md) --
-    "ships as canonical but is wrong" is Major's own definition. The auditor tracks no
-    per-rule severity to translate instead, and inventing one is a taxonomy judgment it
-    gives no basis for.
+    `Finding.sha` becomes `subject`. `Finding.subject` (the commit's own subject line)
+    is folded into `message` ahead of `detail`, and is "" for a whole-log finding such
+    as `released-version-unrecorded`. Every finding is Major: each breaks COMMITS.md.
     """
-    # The default scope is history since the repo began enforcing its conventions, because
-    # prehistory buries what is still actionable. `--all` and `--since` both set the range.
+    # Default scope: history since the repo began enforcing its conventions. `--all` and
+    # `--since` each set the range.
     if audit_all and since is not None:
         raise PackageError(
             "audit: --all and --since are exclusive; each sets the range"

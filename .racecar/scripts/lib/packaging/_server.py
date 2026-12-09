@@ -9,49 +9,36 @@ from ._common import _rel_for_audit, _toml_load
 from ._findings import Finding
 
 
-def _server_first_party_roots(root: Path) -> list[str]:
-    """Top-level importable package names under server/.
+def _server_first_party_roots(folders: tuple[Path, ...]) -> list[str]:
+    """Top-level importable package names under each Django project folder.
 
-    For Shape src+server, isort runs over both src and server from a
-    settings file that lives at the repo root. isort can auto-detect
-    first-party packages over a single tree, but not over the second (server)
-    tree -- it has no settings file there. So server's top-level packages must
-    be declared explicitly in the library pyproject's [tool.isort].
-
-    A "first-party root" is any direct child directory of server/ that holds at
-    least one .py file (covers both __init__.py packages and namespace/app
-    dirs). Returns the sorted package names (e.g. ["apps", "core", "project"]).
+    A first-party root is any direct child directory of a Django folder holding at least one
+    .py file. Returns the sorted names (e.g. ["apps", "core", "project"]).
     """
-    server_dir = root / "server"
-    if not server_dir.is_dir():
-        return []
-    roots: list[str] = []
-    for child in sorted(server_dir.iterdir()):
-        if not child.is_dir() or child.name.startswith((".", "__")):
+    roots: set[str] = set()
+    for folder in folders:
+        if not folder.is_dir():
             continue
-        if any(child.glob("*.py")):
-            roots.append(child.name)
-    return roots
+        for child in folder.iterdir():
+            if not child.is_dir() or child.name.startswith((".", "__")):
+                continue
+            if any(child.glob("*.py")):
+                roots.add(child.name)
+    return sorted(roots)
 
 
 def check_server_isort_coverage(
-    root: Path, data: dict[str, Any] | None, label: str
+    folders: tuple[Path, ...], data: dict[str, Any] | None, label: str
 ) -> list[Finding]:
     """For Shape src+server: [tool.isort] must cover the server source tree.
 
-    `profile = "black"` alone is sufficient for single-root shapes (src,
-    server), where isort auto-detects first-party packages over the one
-    tree it is pointed at. It is a FALSE GREEN for src+server: the Makefile
-    runs isort over BOTH src and server from a config that lives only in
-    src, so isort cannot auto-detect server's first-party packages and
-    misclassifies them as third-party -- failing files while a profile-only
-    check passes. The library [tool.isort] must therefore declare:
+    isort runs over both trees from the root config and cannot auto-detect server's
+    first-party packages, so the library [tool.isort] must declare:
 
-      - src_paths -- must include "server" so isort scans that tree, and
-      - known_first_party -- must include every server top-level package so
-        those imports are classified first-party rather than third-party.
+      - src_paths -- including each Django project folder, and
+      - known_first_party -- including every server top-level package.
 
-    Both are Blockers (consistent with the existing profile check).
+    Both are Blockers.
     """
     if data is None:
         return []
@@ -59,19 +46,24 @@ def check_server_isort_coverage(
     isort = (data.get("tool", {}) or {}).get("isort", {}) or {}
 
     src_paths = isort.get("src_paths")
-    if not isinstance(src_paths, list) or "server" not in src_paths:
+    absent = [
+        f.name
+        for f in folders
+        if not isinstance(src_paths, list) or f.name not in src_paths
+    ]
+    if absent:
         findings.append(
             Finding(
                 "Blocker",
                 label,
                 "[tool.isort].src_paths",
-                'Shape src+server: must include "server" so isort scans both source '
-                "roots; single-tree auto-detection misclassifies server imports "
+                f"Shape src+server: must include {absent} so isort scans every source "
+                "root; single-tree auto-detection misclassifies server imports "
                 "(PACKAGING.md §7)",
             )
         )
 
-    expected_roots = _server_first_party_roots(root)
+    expected_roots = _server_first_party_roots(folders)
     kfp = isort.get("known_first_party")
     if not isinstance(kfp, list):
         findings.append(
@@ -100,20 +92,16 @@ def check_server_isort_coverage(
 
 
 def check_server_importlinter_coverage(
-    root: Path, data: dict[str, Any] | None, label: str
+    folders: tuple[Path, ...], data: dict[str, Any] | None, label: str
 ) -> list[Finding]:
     """For Shape src+server: [tool.importlinter] must cover the server roots.
 
-    A bare `root_package = "widgets"` audits only the library import graph;
-    `lint-imports` never looks at server at all, yet the existence-only check
-    passes. The same multi-root blind spot as isort. The import-linter config
-    must name at least one server top-level package -- either in `root_packages`
-    (plural) or referenced by a contract's modules -- so the server import graph
-    is actually audited. Blocker (consistent with the root_package check).
+    The config must name at least one server top-level package, in `root_packages` or
+    in a contract's modules; a bare `root_package` audits only the library. Blocker.
     """
     if data is None:
         return []
-    expected_roots = _server_first_party_roots(root)
+    expected_roots = _server_first_party_roots(folders)
     if not expected_roots:
         return []
     il = (data.get("tool", {}) or {}).get("importlinter", {}) or {}
@@ -144,19 +132,9 @@ def check_server_importlinter_coverage(
     return []
 
 
-# The tool tables the server pyproject legitimately OWNS, because racecar.mk reads this
-# file as their config home: `typecheck` runs `cd $(SERVER) && mypy --config-file
-# pyproject.toml .`, and django-stubs is inert without the mypy plugin that loads the
-# settings module and builds the model graph.
-#
-# The [tool.*] rule guards against tool config sprawling into a non-installable subtree:
-# every OTHER tool the Makefile runs is pointed at $(LIB_PYPROJECT) explicitly, so its
-# config here would be read by nothing. The two tables racecar's own template ships and
-# its own recipe requires are exempt, because with no [tool.mypy] here mypy falls back
-# to defaults and `strict` never reaches the server tree at all.
-#
-# Per-table rather than whole-file: a permitted table beside a sprawling one still reports,
-# and the finding NAMES the tables it means.
+# The tool tables the server pyproject owns: racecar.mk's `typecheck` runs
+# `cd $(RC_DJANGO) && mypy --config-file pyproject.toml .`. Every other tool reads
+# $(LIB_PYPROJECT), so any other [tool.*] table here is reported by name.
 SERVER_OWN_TOOLS = frozenset({"mypy", "django-stubs"})
 
 
@@ -166,8 +144,7 @@ def check_server_pyproject(root: Path, pyproject_path: Path) -> list[Finding]:
     server/pyproject.toml is intentionally PEP 735-only:
       - has [dependency-groups].runtime with the Django runtime deps
       - has NO [project] block (server is not a publishable package)
-      - has no [tool.*] block OTHER than the typing pair racecar.mk reads here
-        (SERVER_OWN_TOOLS); every other tool config lives in the library pyproject
+      - has no [tool.*] block other than SERVER_OWN_TOOLS
       - has NO [build-system] (server is not pip-installable as a wheel)
     """
     label = _rel_for_audit(root, pyproject_path)

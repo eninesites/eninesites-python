@@ -5,7 +5,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ..shared._constants import FORBIDDEN_MAKEFILE_TOOLS, REQUIRED_MAKEFILE_TARGETS
+from ..shared._constants import (
+    FORBIDDEN_MAKEFILE_TOOLS,
+    REQUIRED_MAKEFILE_TARGETS,
+    RETIRED_MAKE_VARS,
+)
 from ._findings import Finding
 
 _MAKEFILE_TARGET_RE = re.compile(r"^([a-zA-Z_][\w-]*)\s*:", re.MULTILINE)
@@ -18,10 +22,7 @@ SYNC = "`python -m racecar sync --dest .`"
 def _declarations(text: str, target: str) -> list[re.Match[str]]:
     """Every declaration of a target, in file order.
 
-    A target may legitimately be declared more than once, because the Makefile fold puts
-    canon in `racecar.mk` and the project's own extensions in the owned `Makefile`. Both
-    land in the combined text this module validates, so a single `re.search` reads only
-    the first one.
+    A target may be declared in both `racecar.mk` and the owned `Makefile`.
     """
     return list(
         re.finditer(
@@ -33,14 +34,7 @@ def _declarations(text: str, target: str) -> list[re.Match[str]]:
 
 
 def _target_prereqs(text: str, target: str) -> set[str]:
-    """The UNION of a target's prerequisites across every declaration of it.
-
-    Make unions prerequisites across declarations, and so does this. Adding a
-    prerequisite in owned space (`install-dev: install-ansible`) is exactly what §7
-    tells an adopter to do; reading only the first declaration would report canon's
-    prerequisites as missing and push the adopter to restate canon in owned space to go
-    green. Restating canon in owned space is the drift the fold exists to prevent.
-    """
+    """The union of a target's prerequisites across every declaration, as make reads it."""
     found: set[str] = set()
     for match in _declarations(text, target):
         found.update(match.group(1).split("##", 1)[0].split())
@@ -50,12 +44,7 @@ def _target_prereqs(text: str, target: str) -> set[str]:
 def _target_body(text: str, target: str) -> str:
     """Return the recipe lines (tab-indented) for a named target, or '' if absent.
 
-    The FIRST declaration that carries a recipe, not the first declaration. A
-    prerequisite-only declaration (the sanctioned owned-space extension) contributes
-    prerequisites and no recipe, which is make's own rule; skipping it here is what lets
-    the canonical body in `racecar.mk` still be graded behind such an extension. A genuine
-    recipe override in owned space is still the one read, so §7's "do not redefine a
-    canonical recipe" stays enforced.
+    The first declaration that carries a recipe; a prerequisite-only declaration is skipped.
     """
     for match in _declarations(text, target):
         if match.group(2).strip():
@@ -67,11 +56,8 @@ def _unwrap_target(text: str, target: str) -> str:
     """The target that holds the gate's body: the private `_<target>` when the public one
     names it as a prerequisite, else the public one.
 
-    The canonical `check`, `check-full` and `arch` are each a public target whose one
-    prerequisite is its private `_<target>` (`check: _check`), where the real prerequisites
-    and recipe live, so an owned Makefile extends a gate by adding to `_check` rather than
-    redefining canon. Following the pair is what lets this checker grade the body whichever
-    of the two a repo declares it on.
+    The canonical `check`, `check-full` and `arch` each name their private `_<target>`
+    (`check: _check`), which holds the real prerequisites and recipe.
     """
     if f"_{target}" in _target_prereqs(text, target):
         return "_" + target
@@ -87,22 +73,16 @@ def _resolve_makefile_text(
     the owned Makefile includes. Returns (combined_text, findings). combined_text is
     None when validation should stop at a Blocker that supersedes per-target checks.
 
-    Four states, keyed on BOTH whether racecar.mk exists AND whether the Makefile
-    actually includes it (fold adoption is the include, not the file's mere presence):
+    Four states, keyed on whether racecar.mk exists and whether the Makefile includes it:
 
-    - included + present  -> combine and validate the union (the adopted fold).
+    - included + present  -> combine and validate the union.
     - included + absent    -> Blocker: the include resolves to nothing; `SYNC`.
-    - not included + present -> Blocker: racecar.mk is inert dead weight while a
-      monolithic Makefile still drives the build. This is the half-migrated state an
-      upgrade leaves when sync drops racecar.mk beside a pre-fold Makefile, and
-      `rcmk.exists()` alone would pass it.
-    - not included + absent -> Finding: predates the fold; nudge to `SYNC`.
+    - not included + present -> Blocker: racecar.mk is inert while a monolithic
+      Makefile drives the build.
+    - not included + absent -> Finding: predates the fold; `SYNC`.
 
-    `SYNC` is the verb `make racecar-sync` itself runs. The target cannot be the advice
-    in either absent state: it is defined in racecar.mk, the file that is missing.
-
-    racecar.mk is identical in every repo and self-detects the shape, so there is no
-    per-repo stamp to validate.
+    `SYNC` is the command `make racecar-sync` runs; the target itself lives in the
+    missing racecar.mk.
     """
     rcmk = root / "racecar.mk"
     includes_rcmk = bool(
@@ -149,28 +129,19 @@ def _resolve_makefile_text(
     ]
 
 
-# Recipe lines allowed to name a venv directory outright. CREATING a venv picks one
-# location by design -- it is DETECTION that must stay plural -- and `distclean` removes
-# what `venv` made. Everything else resolves through $(PYTHON) / $(PIP) / $(BIN).
+# Recipe lines allowed to name a venv directory outright: `venv` creates one, `distclean`
+# removes it. Everything else resolves through $(RC_PYTHON) / $(RC_PIP) / $(RC_BIN).
 _VENV_LITERAL_TARGETS = frozenset({"venv", ".venv", "distclean", "install-dev"})
-# `bin/` is required, and is what makes this precise rather than a mention-of-venv grep.
-# The defect is resolving a TOOL through a guessed venv layout; naming a venv directory for
-# any other reason is not it. `-not -path '*/venv/*'` in a `find` is the case that proves it
-# -- an exclusion glob, correct as written.
+# Matches a tool resolved through a venv's `bin/`, not any mention of a venv directory
+# (e.g. `-not -path '*/venv/*'` in a `find` is fine).
 _VENV_LITERAL = re.compile(r"(?:\.\./)*\.?venv/bin/")
 
 
 def _hardcoded_venv_paths(text: str) -> list[Finding]:
-    """Report a recipe that names a venv directory where `$(BIN)` would resolve it.
+    """Report a recipe that names a venv directory where `$(RC_BIN)` would resolve it.
 
-    `racecar.mk` detects `.venv` / `venv` / `../venv` into `$(VENV)` and `$(BIN)` precisely
-    so a recipe never has to guess. A literal defeats that for the two layouts it does not
-    name, and for the no-venv `$(HOME)/.local/bin` branch -- and it fails in the worst way,
-    reporting the tool absent while the tool sits exactly where `$(BIN)` points.
-
-    A Finding, not a Blocker. This grades the OWNED Makefile, where the fold deliberately
-    leaves an adopter free -- racecar says what it would do, and does not overrule a repo
-    that has a reason.
+    `racecar.mk` detects `.venv` / `venv` / `../venv` into `$(RC_VENV)` and `$(RC_BIN)`; a literal
+    breaks the other layouts and the no-venv `$(HOME)/.local/bin` branch. A Finding.
     """
     findings: list[Finding] = []
     current = ""
@@ -187,8 +158,66 @@ def _hardcoded_venv_paths(text: str) -> list[Finding]:
                     f"Makefile:{number}",
                     "makefile:hardcoded-venv-path",
                     f"{current or '(recipe)'} names a venv directory outright; resolve the "
-                    "tool through $(BIN) -- $(abspath $(BIN)) after a `cd` -- so the venv/ "
+                    "tool through $(RC_BIN) -- $(abspath $(RC_BIN)) after a `cd` -- so the venv/ "
                     "and ../venv/ layouts racecar.mk detects are not silently unsupported",
+                )
+            )
+    return findings
+
+
+_RETIRED_USE = re.compile(r"\$[({](" + "|".join(RETIRED_MAKE_VARS) + r")[)}]")
+_INCLUDE = re.compile(r"^\s*-?include\s+racecar\.mk\b", re.M)
+
+
+def _replacement(name: str) -> str:
+    """What to write instead of a retired name, in words."""
+    new = RETIRED_MAKE_VARS[name]
+    return f"$({new})" if new else "nothing (racecar.mk derives it)"
+
+
+def _defines(name: str) -> re.Pattern[str]:
+    """A line of a Makefile that sets `name`."""
+    return re.compile(
+        rf"^\s*(?:(?:override|export)\s+)*{name}\s*(?::{{1,3}}=|[?+!]?=)", re.M
+    )
+
+
+def _retired_variables(text: str) -> list[Finding]:
+    """Report each line of the owned Makefile that uses or overrides a name racecar.mk retired.
+
+    make expands a variable nothing defines to empty, so `$(PYTHON) x.py` runs `x.py` and
+    `$(PIP) install` runs the system `install`, with no error. A line above `include racecar.mk`
+    that sets a retired name is an override racecar.mk no longer reads. A Makefile that sets the
+    name only below the include is using its own variable, and its uses are left alone.
+    """
+    findings: list[Finding] = []
+    include = _INCLUDE.search(text)
+    head = text[: include.start()] if include else ""
+    for name in RETIRED_MAKE_VARS:
+        for match in _defines(name).finditer(head):
+            number = text.count("\n", 0, match.start()) + 1
+            findings.append(
+                Finding(
+                    "Finding",
+                    f"Makefile:{number}",
+                    f"makefile:retired-variable:{name}",
+                    f"sets {name}, which racecar.mk no longer reads, so the setting does nothing; "
+                    f"set {_replacement(name)} instead",
+                )
+            )
+    for number, line in enumerate(text.splitlines(), start=1):
+        if line.lstrip().startswith("#"):
+            continue
+        for name in dict.fromkeys(_RETIRED_USE.findall(line)):
+            if _defines(name).search(text):
+                continue
+            findings.append(
+                Finding(
+                    "Finding",
+                    f"Makefile:{number}",
+                    f"makefile:retired-variable:{name}",
+                    f"$({name}) is defined by nothing since racecar.mk retired it, so make expands "
+                    f"it to empty and this line runs something else; use {_replacement(name)}",
                 )
             )
     return findings
@@ -204,6 +233,7 @@ def check_makefile(root: Path) -> list[Finding]:
     except UnicodeDecodeError as exc:
         return [Finding("Blocker", "Makefile", "encoding-error", str(exc))]
     text, findings = _resolve_makefile_text(root, makefile_text)
+    findings += _retired_variables(makefile_text)
     if text is None:
         return findings
 
@@ -230,13 +260,8 @@ def check_makefile(root: Path) -> list[Finding]:
                 )
             )
 
-    # Fast `check` = fmt-check + lint + the tests (pre-commit cadence). Follow the public
-    # `check` to its private `_check`, where the prerequisites are.
-    #
-    # The test dependency is satisfied by EITHER `test` or `test-fast`, because a repo with
-    # a slow tier runs the fast one here and the whole suite on `check-full` (racecar.mk
-    # SLOW_TIER_GLOB). Requiring `test` by name would make the tier split a permanent
-    # finding in every repo that adopts it; the rule is that the fast gate runs tests.
+    # Fast `check` = fmt-check + lint + the tests, read from its private `_check`.
+    # Either `test` or `test-fast` satisfies the test dependency (racecar.mk SLOW_TIER_GLOB).
     check_target = _unwrap_target(text, "check")
     if _declarations(text, check_target):
         deps = _target_prereqs(text, check_target)
@@ -287,7 +312,7 @@ def check_makefile(root: Path) -> list[Finding]:
             )
         )
 
-    # fmt: isort must precede black (DRIFT.md / memory: isort before black).
+    # fmt: isort must precede black.
     body = _target_body(text, "fmt")
     if body:
         isort_pos = body.find("isort")

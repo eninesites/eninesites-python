@@ -1,91 +1,46 @@
 #!/usr/bin/env python3
 """Rehearse an emitted runbook: run every step that does not write, once, here.
 
-racecar's writing skills commit only through a runbook -- one guarded, idempotent script at
-`/tmp/rc-*.sh` -- run behind the owner's permission prompt, and `check_runbook.py` grades that
-script without running its steps where it actually breaks.
-
-`check_runbook.py` READS it: no `subprocess`, no `exec`, four structural rules. Its own
-docstring says what that cannot reach -- `if true; then` sails through. A semantic defect is
-invisible to a reader by construction, because what is wrong is what the line DOES, not
-how it is shaped, and it surfaces only when the steps run in the runbook's own
-environment. The minimal case is an environment variable scoped to one command that two
-commands need: it grades clean under all four rules and dies on line 8.
-
-This runs it: a runbook racecar hands over has had its non-writing steps executed once,
-in its own environment, by the tool.
-
-A COMMIT runbook does not need this: it tries every step for real in a throwaway clone, and
-`--dry-run` runs that whole trial and lands nothing. This serves the runbooks that do not
-try themselves in a worktree, such as `/racecar-commit-merge`'s integration script.
+A runbook is one guarded, idempotent script at `/tmp/rc-*.sh`. `check_runbook.py` reads it
+for structure; this runs its non-writing steps in the runbook's own environment, which is
+where a semantic defect (say, an environment variable scoped to one command that two need)
+shows. A commit runbook tries itself in a throwaway clone (`--dry-run`), so this serves the
+others, such as `/racecar-commit-merge`'s integration script.
 
     python3 scripts/rehearse_runbook.py /tmp/rc-merge-racecar.sh
     python3 scripts/rehearse_runbook.py --dry-run /tmp/rc-merge-racecar.sh    # render only
 
-THE SAFETY GUARANTEE, in three layers, because a rehearsal that could commit is worse than
-no rehearsal at all:
+Safety, in three layers:
 
-  1. STATIC.  The writing steps never enter the rehearsal script. `git commit`, `push`,
-     `merge`, `rebase`, `cherry-pick`, `revert`, `am`, `tag`, `update-ref`, `fetch`,
+  1. STATIC.  Each writing step is replaced, in place, by a shell no-op: `git commit`,
+     `push`, `merge`, `rebase`, `cherry-pick`, `revert`, `am`, `tag`, `update-ref`, `fetch`,
      `pull`, `gh <thing> create|merge|close|edit|delete`, and every apply step
-     `check_runbook.mutates` names -- an in-place `sed` or `perl`, a here-doc that writes,
-     `bump_version.py` without `--check`, a redirect into the tree -- are replaced, in
-     place, by a shell no-op. In place, not deleted: the apply step routinely sits on a
-     `case` pattern label (`0.85.0) sed -i ... ;;`), and deleting the line deletes the
-     label with it, so the rehearsal would die of its own syntax error rather than the
-     runbook's. Line numbers are preserved exactly, which is what lets a failure be
-     reported against the runbook's own line.
-  2. SHIM.  `git`, `gh`, `sed` and `perl` resolve through a temporary directory placed
-     first on `PATH`, whose wrappers refuse the same writing invocations and forward
-     everything else to the real tool. This catches what layer 1 cannot see -- a command
-     built in a subshell, an `eval`, a `xargs`. A shim firing is REPORTED, because it
-     means the static classifier has a gap. The technique has a name: PATH interposition
-     (Bundler's binstubs and `direnv` do the same). Each wrapper is a protection proxy
-     over the real binary -- refuse on target, forward otherwise -- never a
-     reimplementation of git, gh, sed or perl.
-
-     The GIT wrapper refuses by TARGET, not by verb. It resolves what the invocation
-     would write to (`-C`, `--git-dir`, else the cwd) and withholds only when that is the
-     repository being rehearsed. Keyed on the verb alone it would refuse every
-     `git commit` from every descendant process, making the last step of every runbook
-     racecar emits -- `make check-full` -- unrehearsable: four of its suites build
-     throwaway repos and commit into them, because committing is what they are testing.
-     Fail-closed at both ends: an unresolvable target, or no guarded root configured,
-     still withholds.
+     `check_runbook.mutates` names (an in-place `sed` or `perl`, a here-doc that writes,
+     `bump_version.py` without `--check`, a redirect into the tree). A `case` label and `;;`
+     on the line are kept, and line numbers are preserved, so a failure maps to the
+     runbook's own line.
+  2. SHIM.  `git`, `gh`, `sed` and `perl` resolve through wrappers first on `PATH` that
+     refuse the same writing invocations and forward everything else to the real tool.
+     This catches commands built in a subshell, an `eval` or `xargs`. A shim firing is
+     reported, since it marks a gap in layer 1. The git wrapper refuses by target: it
+     withholds only when `-C`, `--git-dir` or the cwd resolve to the repository being
+     rehearsed, or cannot be resolved.
   3. VERIFICATION.  `HEAD`, the index tree and `git status --porcelain` are captured
-     before the run. The index is restored exactly afterwards (`git read-tree`), because
-     `git add` IS rehearsed -- the preflight below it reads the staged set, so refusing to
-     stage would grade a different runbook than the owner will run. Any move of `HEAD` or
-     of the working tree is reported as a breach.
+     before the run. `git add` runs, and the index is restored afterwards with
+     `git read-tree`. Any move of `HEAD` or the working tree is reported as a breach.
 
-     Layer 3 is Tripwire's own shape (Kim & Spafford, 1994): snapshot state, let
-     something run, diff to detect unauthorized change. The three layers together are a
-     prevent/detect split -- 1 and 2 prevent, 3 detects what neither could.
+Not proved by a rehearsal:
 
-WHAT THIS DOES NOT PROVE, said out loud because a guard that quietly stops guarding is
-worse than one that was never there:
-
-  * The writing steps work. Not running them is the point. `git commit` can still fail on
-    a hook the dry run did not model, and `gh pr create` on a permission.
-  * Any step whose success DEPENDS on an apply having happened. The rehearsal continues as
-    though the apply were already skipped, so a `grep` that verifies the bump landed will
-    report a failure the owner's run will not have. Read such a failure against the
+  * That the writing steps work.
+  * A step whose success depends on a withheld apply; read such a failure against the
     withheld list this prints.
-  * A write performed by something the shim cannot see: an absolute path (`/usr/bin/git`),
-    a Python or Node script that writes, a program invoked through `env`. Layer 3 detects
-    those after the fact; it does not prevent them.
-  * A write to ANOTHER repository. That is deliberate -- the rehearsal protects one repo
-    and has no standing over the rest of the disk -- but it means a runbook that writes to
-    a second checkout is rehearsed as though that write were free. Layer 3 watches the
-    guarded repo only.
-  * `gh`, `sed` and `perl` are still refused wherever they run, because neither has a
-    repository to resolve: `gh` addresses a forge rather than a checkout, and scoping it
-    by target would mean a network round trip to find out. They stay fail-closed, so a
-    runbook step that shells out to an in-place `sed` on a scratch file outside the repo
-    is still withheld.
-  * A runbook without `set -e` does not stop at its first failure, so the line reported is
-    the last one that failed rather than the first. `check_runbook.py` already refuses that
-    shape -- grade before rehearsing.
+  * A write the shim cannot see (an absolute path such as `/usr/bin/git`, a script that
+    writes, a program run through `env`). Layer 3 detects these after the fact.
+  * A write to another repository. Layer 3 watches the guarded repo only.
+  * A step that runs `gh`, `sed` or `perl` outside the repo: these are refused wherever
+    they run.
+  * The first failure of a runbook without `set -e`; the line reported is the last that
+    failed. `check_runbook.py` refuses that shape.
 
 Exit codes: 0 every step ran, 1 a step failed, 2 unmet (no such file, not a git repo, the
 rehearsal itself could not run).
@@ -114,28 +69,36 @@ import check_runbook  # noqa: E402
 
 NAME = "rehearse_runbook"
 
-# The verbs that write history. The apply steps come from `check_runbook.mutates`, which is
-# already the one home for "what does this line rewrite in the tree" -- a second list here
-# would be a second answer to `sed -i`.
+# The verbs that write history. The apply steps come from `check_runbook.mutates`.
 _GIT_WRITES = re.compile(
     r"\bgit\s+(?:-\S+\s+)*"
     r"(commit|push|merge|rebase|cherry-pick|revert|am|tag|update-ref|"
-    r"filter-branch|fetch|pull|gc|prune|clean)\b"
+    r"filter-branch|fetch|pull|gc|prune|clean|switch|checkout|restore)\b"
+)
+# The verbs that write only in some forms: `git branch <name>` creates and `-d` deletes,
+# while `git branch --show-current` reads; `git worktree list` and `git stash list` read.
+_GIT_FORM_WRITES = re.compile(
+    r"\bgit\s+(?:-\S+\s+)*("
+    r"branch(?![^;&|)\n]*\s(?:-l|--list|-a|--all|-r|--remotes|--show-current|--contains|"
+    r"--no-contains|--merged|--no-merged|--points-at|--format)\b)"
+    r"\s+(?:-[A-Za-z]*[dDmMcCf]\b|--(?:delete|move|copy|force|set-upstream-to|"
+    r"unset-upstream)\b|[^-\s;&|)])"
+    r"|worktree\s+(?:add|remove|move|prune|repair|lock|unlock)\b"
+    r"|stash(?:\s+(?:push|pop|apply|drop|clear|save|store|create)\b|\s*(?:$|[;&|)]))"
+    r")"
 )
 _GH_WRITES = re.compile(
     r"\bgh\s+(?:-\S+\s+)*\S+\s+(create|merge|close|edit|delete|comment|reopen|ready)\b"
 )
 
-# A `case` pattern label sitting in front of the command on the same line. Preserved when
-# the command is withheld, or `esac` loses the branch it names. The class excludes `(` so
-# `current=$(grep ...)` is not read as a label.
+# A `case` pattern label in front of the command on the same line, kept when the command is
+# withheld. The class excludes `(` so `current=$(grep ...)` is not read as a label.
 _CASE_LABEL = re.compile(r"^(\s*\(?[^()\s;|&]+(?:\s*\|\s*[^()\s;|&]+)*\)\s+)")
 # The terminator of a `case` branch, likewise preserved.
 _BRANCH_END = re.compile(r"(\s*;;&?|\s*;&)\s*$")
 
 # Written by the prologue's xtrace and ERR trap onto fd 9, and read back to name the step
-# that failed. Two mechanisms because a runbook may install its own ERR trap (the merge
-# runbook does, to print a recovery block), and xtrace survives that.
+# that failed. Both, because a runbook may install its own ERR trap.
 _STEP = re.compile(r"^@@STEP (\d+) ")
 _FAIL = re.compile(r"^@@FAIL (\d+) (\d+) (.*)$")
 
@@ -162,13 +125,8 @@ _withhold() {
 }
 """
 
-# `-C` and `--git-dir` are captured rather than skipped, because they name the repository
-# the invocation would write to, and that is the question this shim has to answer. Keyed on
-# the verb alone it would refuse every `git commit` from every descendant process --
-# including commits into repositories the rehearsal is not protecting and has never
-# heard of. That is not a corner case: the last step of every runbook racecar emits is
-# `make check-full`, and four of its suites build throwaway repos under tmp_path and
-# commit into them, because committing is what they are testing.
+# `-C` and `--git-dir` are captured because they name the repository the invocation would
+# write to; the shim withholds only writes to the guarded repository.
 _GIT_SHIM = _SHIM_HEAD + """verb=""
 cdir=""
 gdir=""
@@ -210,9 +168,43 @@ _targets_guarded() {
     [ "$top" = "$RC_REHEARSE_GUARDED" ]
 }
 
+# The words after the verb, for the verbs that write only in some forms.
+rest=()
+seen=0
+for arg in "$@"; do
+    if [ "$seen" = 1 ]; then rest+=("$arg"); elif [ "$arg" = "$verb" ]; then seen=1; fi
+done
+sub="${rest[0]:-}"
+
 case "$verb" in
-    commit|push|merge|rebase|cherry-pick|revert|am|tag|update-ref|filter-branch|fetch|pull|gc|prune|clean)
+    commit|push|merge|rebase|cherry-pick|revert|am|tag|update-ref|filter-branch|fetch|pull|gc|prune|clean|switch|checkout|restore)
         _targets_guarded && _withhold "git $verb" ;;
+    branch)
+        # A listing flag makes every other word a pattern or a commit to read.
+        reads=0
+        for arg in "${rest[@]}"; do
+            case "$arg" in
+                -l|--list|-a|--all|-r|--remotes|--show-current|--contains|--no-contains|--merged|--no-merged|--points-at|--format*) reads=1 ;;
+            esac
+        done
+        [ "$reads" = 1 ] || for arg in "${rest[@]}"; do
+            case "$arg" in
+                --delete|--move|--copy|--force|--set-upstream-to*|--unset-upstream)
+                    _targets_guarded && _withhold "git branch $arg" ;;
+                --*) ;;
+                -*[dDmMcCf]*) _targets_guarded && _withhold "git branch $arg" ;;
+                -*) ;;
+                *) _targets_guarded && _withhold "git branch $arg" ;;
+            esac
+        done ;;
+    worktree)
+        case "$sub" in
+            add|remove|move|prune|repair|lock|unlock) _targets_guarded && _withhold "git worktree $sub" ;;
+        esac ;;
+    stash)
+        case "$sub" in
+            ""|push|pop|apply|drop|clear|save|store|create) _targets_guarded && _withhold "git stash $sub" ;;
+        esac ;;
     reset)
         for arg in "$@"; do
             if [ "$arg" = "--hard" ]; then
@@ -223,8 +215,7 @@ esac
 exec "@REAL@" "$@"
 """
 
-# `gh` is refused by default and allowed by exception: a runbook's only use of it is
-# `gh pr create`, so a permissive default buys nothing and risks everything.
+# `gh` is refused by default and allowed by exception.
 _GH_SHIM = _SHIM_HEAD + """words=()
 for arg in "$@"; do
     case "$arg" in -*) ;; *) words+=("$arg") ;; esac
@@ -276,14 +267,19 @@ class Outcome(NamedTuple):
 def writes_history(code: str) -> str | None:
     """What this line writes to history, or None when it writes nothing.
 
-    Read against `check_runbook.bare`, so a command quoted inside a progress message --
-    `echo "now run git push"` -- is prose rather than a push. That deliberate blindness is
-    what the PATH shim exists to cover.
+    Read against `check_runbook.bare`, so a command quoted inside a message is not a
+    write; the PATH shim covers what that misses.
     """
     text = check_runbook.bare(code)
     found = _GIT_WRITES.search(text)
     if found:
         return f"git {found.group(1)}"
+    found = _GIT_FORM_WRITES.search(text)
+    if found:
+        verb, *form = found.group(1).split()
+        # `git branch <name>` matched one character of the name; name the verb alone.
+        named = form and not (verb == "branch" and not form[0].startswith("-"))
+        return f"git {verb} {form[0]}" if named else f"git {verb}"
     found = _GH_WRITES.search(text)
     if found:
         return f"gh {found.group(1)}"
@@ -320,9 +316,7 @@ def render(text: str) -> tuple[str, list[Step], int]:
 def _neutralize(physical: list[str], first: int, last: int, reason: str) -> None:
     """Replace physical lines `first`..`last` with no-ops, in place.
 
-    The `case` label in front and the `;;` behind are kept: they are the branch's
-    structure, not the command, and removing them turns a withheld apply into a syntax
-    error the reader would have to diagnose before seeing the real finding.
+    The `case` label in front and the `;;` behind are kept, so the script stays valid.
     """
     head = _CASE_LABEL.match(physical[first - 1])
     prefix = head.group(1) if head else ""
@@ -376,14 +370,9 @@ def is_marker(raw: str) -> bool:
 def _where_it_failed(trace: str, stderr: str) -> tuple[int | None, str]:
     """The line and command the runbook stopped on.
 
-    Two sources, because `BASH_XTRACEFD` arrived in bash 4.1 and macOS ships 3.2: where it
-    is honoured the whole trace lands on fd 9, and where it is not the `set -x` output goes
-    to stderr while the ERR trap's own `>&9` still reaches the file. Reading both is what
-    makes the reported line the same on either shell.
-
-    The ERR trap is authoritative and the xtrace is the fallback, because a runbook may
-    install an ERR trap of its own and replace ours -- the merge runbook does, to print a
-    recovery block.
+    Reads both fd 9 and stderr, because bash before 4.1 (macOS ships 3.2) ignores
+    `BASH_XTRACEFD`. The ERR trap is authoritative and the xtrace is the fallback, for a
+    runbook that installs an ERR trap of its own.
     """
     for raw in reversed((trace + "\n" + stderr).splitlines()):
         failed = _FAIL.match(raw)
@@ -393,9 +382,8 @@ def _where_it_failed(trace: str, stderr: str) -> tuple[int | None, str]:
     line: int | None = None
     code = ""
     for raw in stream.splitlines():
-        # `@@@STEP` -- PS4 repeated by nesting depth -- is a subshell, whose LINENO is the
-        # enclosing line. The unnested entry for that line follows, so skipping it loses
-        # nothing and keeps a command substitution from claiming the failure.
+        # `@@@STEP` (PS4 repeated by nesting depth) is a subshell reporting its enclosing
+        # line; the unnested entry for that line follows.
         step = _STEP.match(raw)
         if step:
             line, code = int(step.group(1)), raw[step.end() :]
@@ -405,12 +393,7 @@ def _where_it_failed(trace: str, stderr: str) -> tuple[int | None, str]:
 def _run(
     work: Path, script: str, where: Path, timeout: int
 ) -> tuple[int, str, str, str, list[str]]:
-    """Run the rendered script under the shims, returning what came back out.
-
-    Split from `rehearse` so the sandbox it builds -- the shim directory, the trace fd, the
-    withheld log, the environment -- is one thing with one lifetime, rather than a dozen
-    names loose in the caller.
-    """
+    """Run the rendered script under the shims, returning what came back out."""
     (work / "shims").mkdir()
     _shims(work / "shims")
     (work / "run.sh").write_text(script, encoding="utf-8")
@@ -423,8 +406,7 @@ def _run(
     env["RC_REHEARSE_LOG"] = str(log)
     # The one repository the shims have standing over. Read by `_targets_guarded`.
     env["RC_REHEARSE_GUARDED"] = str(where)
-    # Not fidelity, safety: a withheld commit opens no editor, but a step that reached one
-    # anyway would hang forever rather than fail, and a credential prompt likewise.
+    # A step that reached an editor or a credential prompt would hang rather than fail.
     env["GIT_EDITOR"] = "true"
     env["GIT_TERMINAL_PROMPT"] = "0"
     try:
@@ -449,6 +431,20 @@ def _run(
     )
 
 
+def _state(where: Path) -> tuple[str | None, ...]:
+    """HEAD, the working tree, the checked-out branch and every branch tip.
+
+    The branch and the branch tips, because `git switch -c` moves neither HEAD's sha nor
+    the working tree.
+    """
+    return (
+        _git(where, "rev-parse", "HEAD"),
+        _git(where, "status", "--porcelain"),
+        _git(where, "symbolic-ref", "-q", "HEAD"),
+        _git(where, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"),
+    )
+
+
 def rehearse(text: str, cwd: Path, timeout: int = 1800) -> Outcome:
     """Run the runbook's non-writing steps in `cwd` and report the first that fails."""
     script, steps, offset = render(text)
@@ -458,7 +454,7 @@ def rehearse(text: str, cwd: Path, timeout: int = 1800) -> Outcome:
             False, 2, None, "", steps, [], [f"{cwd} is not a git repository"], "", ""
         )
     where = Path(root)
-    before = (_git(where, "rev-parse", "HEAD"), _git(where, "status", "--porcelain"))
+    before = _state(where)
     index = _git(where, "write-tree")
 
     with tempfile.TemporaryDirectory(prefix="rc-rehearse-") as area:
@@ -466,12 +462,16 @@ def rehearse(text: str, cwd: Path, timeout: int = 1800) -> Outcome:
 
     if index:
         _git(where, "read-tree", index)
-    after = (_git(where, "rev-parse", "HEAD"), _git(where, "status", "--porcelain"))
+    after = _state(where)
     moved = []
     if before[0] != after[0]:
         moved.append(f"HEAD moved from {before[0]} to {after[0]}")
     if before[1] != after[1]:
         moved.append("the working tree is not what it was before the rehearsal")
+    if before[2] != after[2]:
+        moved.append(f"the checked-out branch changed from {before[2]} to {after[2]}")
+    if before[3] != after[3]:
+        moved.append("the repository's branches are not what they were before")
 
     line, code_at = (None, "") if code == 0 else _where_it_failed(raw_trace, err)
     if line is not None:
@@ -498,14 +498,12 @@ def _report(path: Path, outcome: Outcome) -> None:
         f"{NAME}: error: {where} the runbook stops here (exit {outcome.exit_code})"
         + (f": {outcome.failed_code}" if outcome.failed_code else "")
     )
-    # The withheld list belongs beside the failure, not behind a second command: a step
-    # that fails BECAUSE an apply above it was withheld is the one reading a rehearsal
-    # gets wrong, and the reader cannot tell without knowing what did not run.
+    # The withheld list prints beside the failure: a step may fail because an apply above
+    # it was withheld.
     for step in outcome.withheld:
         print(f"{NAME}:   withheld {path}:{step.line}: {step.reason}")
     for stream, label in ((outcome.stdout, "stdout"), (outcome.stderr, "stderr")):
-        # The prologue's own trace is plumbing, and on bash 3.2 it lands here rather than
-        # on fd 9. Printing it would bury the runbook's output under its own instrument.
+        # The prologue's own trace lands here on bash 3.2; it is not printed.
         tail = [
             entry for entry in stream.splitlines() if entry and not is_marker(entry)
         ][-12:]

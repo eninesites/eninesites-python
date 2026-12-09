@@ -6,7 +6,7 @@
 # does not recognize. Project-specific targets and variable overrides belong in the
 # owned `Makefile`, which `include`s this file; edits here are lost on `make racecar-sync`.
 #
-# Tools are invoked as `$(PYTHON) -m <tool>` / `$(BIN)/<tool>` (never bare names),
+# Tools are invoked as `$(RC_PYTHON) -m <tool>` / `$(RC_BIN)/<tool>` (never bare names),
 # so no target needs an *activated* venv — `make check` works from a cold shell,
 # sidestepping the GNU Make 3.81 (macOS) PATH-export bug where `export PATH :=` is
 # ignored for non-shell execvp lookups. Requires pip >= 25.1 for PEP 735.
@@ -16,14 +16,20 @@
 # shape). Shape = PYTHON_LIBRARY x DJANGO_PROJECT (manage.py). The library is src/<pkg>, or,
 # with no src/, the package [project].name names at the repo root (flat_package in
 # lib/shared/_root.py; `-` and `.` read as `_`): src / flat (library only), src+server /
-# flat+server (library x server/manage.py), server (standalone server/manage.py, no
-# library), django (a root manage.py site — the django-admin startproject canon, no
-# library). Django is marked by a manage.py, never a bare server/; a root manage.py beside a
-# library is not the django shape (a library's Django belongs under server/), so it degrades
-# to the library reading. TODO: the {packages,pypkg}/<pkg>/src/<pkg> library-axis workspace
+# flat+server (library x Django projects in their own folders), server (those projects alone,
+# no library), django (a root manage.py site — the django-admin startproject canon, no
+# library). Django is marked by a manage.py, never a folder name: RC_DJANGO lists every
+# top-level, non-hidden folder holding a manage.py that git does not ignore (arch-python/
+# MAKEFILE.md). A root manage.py beside a library is not the django shape (a library's Django
+# belongs in its own folder), so it degrades to the library reading. TODO: the {packages,pypkg}/<pkg>/src/<pkg> library-axis workspace
 # form is a downstream addition. ---
-_SERVER_MNG := $(wildcard server/manage.py)
-_ROOT_MNG   := $(wildcard manage.py)
+# A manage.py counts only where git does not ignore it, so a vendored or scratch copy never
+# makes a Django project; outside a git repository every file counts.
+_RC_IN_GIT  := $(shell git rev-parse --is-inside-work-tree 2>/dev/null)
+_RC_GIT_FILES = $(shell git ls-files --cached --others --exclude-standard -- '$(1)' 2>/dev/null)
+_RC_DJANGO_MNG := $(filter-out .%,$(if $(_RC_IN_GIT),$(call _RC_GIT_FILES,:(glob)*/manage.py),$(wildcard */manage.py)))
+_RC_DJANGO_DIRS := $(patsubst %/manage.py,%,$(_RC_DJANGO_MNG))
+_ROOT_MNG   := $(if $(_RC_IN_GIT),$(call _RC_GIT_FILES,manage.py),$(wildcard manage.py))
 _SRC_DIR    := $(wildcard src)
 _ROOT_PY    := $(wildcard pyproject.toml)
 _PROJECT_NAME := $(shell sed -n "/^\[project\]/,/^\[/{s/^name *= *[\"']\([^\"']*\)[\"'].*/\1/p;}" pyproject.toml 2>/dev/null | head -n 1)
@@ -32,7 +38,7 @@ _ROOT_PKG   := $(if $(_SRC_DIR),,$(if $(_PROJECT_MODULE),$(wildcard $(_PROJECT_M
 
 ifeq ($(_ROOT_PY),)
   SHAPE := stock
-else ifneq ($(_SERVER_MNG),)
+else ifneq ($(_RC_DJANGO_MNG),)
   ifneq ($(_SRC_DIR),)
     SHAPE := src+server
   else ifneq ($(_ROOT_PKG),)
@@ -57,9 +63,8 @@ ifeq ($(SHAPE),src)
   LIB_PYPROJECT ?= pyproject.toml
 else ifeq ($(SHAPE),src+server)
   SRC ?= src
-  SERVER ?= server
+  RC_DJANGO ?= $(_RC_DJANGO_DIRS)
   LIB_PYPROJECT ?= pyproject.toml
-  SERVER_PYPROJECT ?= server/pyproject.toml
 else ifeq ($(SHAPE),flat)
   # The flat layout: identical to src except the package root is the repo root, so SRC
   # is the package itself, the equivalent of src/ holding only the package.
@@ -67,18 +72,18 @@ else ifeq ($(SHAPE),flat)
   LIB_PYPROJECT ?= pyproject.toml
 else ifeq ($(SHAPE),flat+server)
   SRC ?= $(_PROJECT_MODULE)
-  SERVER ?= server
+  RC_DJANGO ?= $(_RC_DJANGO_DIRS)
   LIB_PYPROJECT ?= pyproject.toml
-  SERVER_PYPROJECT ?= server/pyproject.toml
 else ifeq ($(SHAPE),server)
-  SRC ?= server
-  SERVER ?= server
+  SRC ?= $(_RC_DJANGO_DIRS)
+  RC_DJANGO ?= $(_RC_DJANGO_DIRS)
   LIB_PYPROJECT ?= pyproject.toml
 else ifeq ($(SHAPE),django)
   # Startproject Django site (root manage.py, no library): the whole repo root is the tree.
   # The owned Makefile SHOULD narrow SRC to the real first-party app dirs (e.g.
   # `SRC := apps mysite`) before the include; `.` is the honest, broad default.
   SRC ?= .
+  RC_DJANGO ?= .
   LIB_PYPROJECT ?= pyproject.toml
 else
   SRC ?= src
@@ -109,31 +114,52 @@ _HAS_DJANGO := $(filter src+server flat+server server django,$(SHAPE))
 _NOT_PRESENT = $(if $(PKG),No django server to check,$(if $(_HAS_DJANGO),No package to check,Nothing to check))
 
 # Shared defaults (no-op when a block above already set them).
-SERVER ?=
-SERVER_PYPROJECT ?=
+RC_DJANGO ?=
+# Each Django project's own pyproject, whose `runtime` group `install` adds: only where a library
+# sits beside the projects. Derived, never set: RC_DJANGO is its one home.
+_RC_DJANGO_PYPROJECT := $(if $(filter src+server flat+server,$(SHAPE)),$(foreach d,$(RC_DJANGO),$(wildcard $(d)/pyproject.toml)))
 
 # Is there a Django project shell here? The same question the `arch` Django check asks,
 # answered in Make rather than in a recipe's shell, because the ANSWER decides whether a
 # delivered script is expected to exist at all — and script resolution happens at expansion
-# time, before any shell runs (see `racecar_script` below). Reads $(SERVER) rather than the
-# literal `server/` of _SERVER_MNG above, so a repo that renamed its server dir before the
-# include is still read correctly; the `$(if $(SERVER),...)` keeps an empty SERVER from
+# time, before any shell runs (see `racecar_script` below). Reads $(RC_DJANGO) rather than the
+# literal `server/` of _RC_DJANGO_MNG above, so a repo that renamed its server dir before the
+# include is still read correctly; the `$(if $(RC_DJANGO),...)` keeps an empty RC_DJANGO from
 # probing `/manage.py` at the filesystem root.
 #
 # One direction of this matters: sync_delivery.deliver._is_django_repo delivers the Django checker on
-# ANY manage.py anywhere in the tree, which is BROADER than root-or-$(SERVER). So non-empty
+# ANY manage.py anywhere in the tree, which is BROADER than root-or-$(RC_DJANGO). So non-empty
 # here always implies the script was delivered, which is the invariant the guard needs.
-_DJANGO_MNG := $(strip $(_ROOT_MNG) $(if $(SERVER),$(wildcard $(SERVER)/manage.py)))
+_DJANGO_MNG := $(strip $(_ROOT_MNG) $(wildcard $(addsuffix /manage.py,$(RC_DJANGO))))
+
+# A VENV given on make's command line names racecar's venv, as it did before RC_VENV; a VENV
+# from the environment may belong to another tool and is not read. A VENV and an RC_VENV that
+# disagree are refused before anything runs.
+_RC_VENV_ARG := $(if $(filter command line,$(origin VENV)),$(VENV))
+ifneq ($(and $(_RC_VENV_ARG),$(RC_VENV)),)
+ifneq ($(_RC_VENV_ARG),$(RC_VENV))
+$(error VENV=$(VENV) and RC_VENV=$(RC_VENV) disagree; pass one)
+endif
+endif
 
 # --- toolchain (shape-independent) ---
-# Auto-detect venv (order: .venv, venv, ../venv). Override with `make VENV=...`.
-VENV   := $(firstword $(wildcard .venv venv ../venv))
-ifdef VENV
-  export PATH := $(abspath $(VENV))/bin:$(PATH)
+# The venv: RC_VENV from the command line or the environment, else VENV from the command line,
+# else the first of .venv, venv, ../venv that exists, else .venv, where `make venv` creates it.
+# arch-python/MAKEFILE.md is the one home for how the venv is chosen and repaired.
+ifeq ($(origin RC_VENV),undefined)
+RC_VENV   := $(or $(_RC_VENV_ARG),$(firstword $(wildcard .venv venv ../venv)),.venv)
 endif
-PYTHON := $(if $(VENV),$(VENV)/bin/python,python3)
-PIP    := $(PYTHON) -m pip
-BIN    := $(if $(VENV),$(VENV)/bin,$(HOME)/.local/bin)
+export PATH := $(abspath $(RC_VENV))/bin:$(PATH)
+# RC_ marks these as racecar's: VENV, PYTHON, PIP and BIN are names many tools use.
+# _RC_PYTHON is the venv's interpreter when it really runs. realpath is empty for one that is
+# missing and for one whose Python was removed. Without one, RC_PYTHON is python3, so a target
+# run before any install uses the system interpreter, as it always has.
+_RC_PYTHON := $(if $(realpath $(RC_VENV)/bin/python),$(RC_VENV)/bin/python)
+RC_PYTHON := $(or $(_RC_PYTHON),python3)
+# Every install uses the venv's pip, even before the venv exists, so a first-run install
+# cannot land in the system interpreter.
+RC_PIP    := $(RC_VENV)/bin/python -m pip
+RC_BIN    := $(if $(_RC_PYTHON),$(RC_VENV)/bin,$(HOME)/.local/bin)
 
 # Library install directory (where pip -e installs from).
 LIB_DIR := $(if $(filter pyproject.toml,$(LIB_PYPROJECT)),.,$(patsubst %/pyproject.toml,%,$(LIB_PYPROJECT)))
@@ -191,6 +217,13 @@ TEST_LEG ?= test
 # `make sync racecar-sync racecar-upgrade RACECAR_ROOT=/path/to/racecar` if racecar is not installed as a skill.
 RACECAR_ROOT ?= $(shell readlink "$(HOME)/.claude/skills/racecar" 2>/dev/null)
 
+# The Python that runs racecar's own code from RACECAR_ROOT/src: racecar's venv, picked as
+# RC_VENV is (the first of .venv, venv, ../venv), when its Python runs, else RC_PYTHON.
+# racecar's code needs what racecar's venv holds, PyYAML among it; under a repo with no venv
+# RC_PYTHON is the bare python3, and `racecar-sync` crashed there partway through. The venv's
+# own `bin/python` is used, never the file it links to, which would run outside the venv.
+_RC_RACECAR_PYTHON = $(or $(firstword $(foreach v,.venv venv ../venv,$(if $(realpath $(RACECAR_ROOT)/$(v)/bin/python),$(RACECAR_ROOT)/$(v)/bin/python))),$(RC_PYTHON))
+
 # Where the delivered check scripts live. `scripts/` in every adopter, because that is where
 # `make racecar-sync` vendors them -- so this default makes the recipes below identical to what they
 # have always been.
@@ -204,7 +237,7 @@ RACECAR_ROOT ?= $(shell readlink "$(HOME)/.claude/skills/racecar" 2>/dev/null)
 # Space-separated search path; the first directory containing the script wins.
 #
 # A name that resolves nowhere is an `$(error)`. `$(wildcard)` yields EMPTY on a miss, so
-# without it `$(PYTHON) $(call racecar_script,x.py)` degrades to a bare `python3`, which
+# without it `$(RC_PYTHON) $(call racecar_script,x.py)` degrades to a bare `python3`, which
 # reads EOF and exits 0 -- a gate reporting green having run nothing (R-10).
 #
 # CONSEQUENCE FOR ANYONE ADDING A CALL SITE. `$(error)` fires at EXPANSION time, and Make
@@ -245,40 +278,60 @@ help: ## Show this help
 	  END{p(n,k,v)}' $(MAKEFILE_LIST)
 
 # print-<VAR>: echo a resolved make variable, e.g. `make -s print-LIB_PYPROJECT`. The
-# pre-commit hooks read shape-derived config (LIB_PYPROJECT / SERVER) through this rather
+# pre-commit hooks read shape-derived config (LIB_PYPROJECT / RC_DJANGO) through this rather
 # than grepping the owned Makefile, which no longer holds them: the fold moved them into
 # racecar.mk and the value is computed from the layout, so only Make can resolve it.
 print-%:
 	@echo '$($*)'
 
-$(VENV):
-	python3 -m venv .venv
-
-venv: ## Create .venv if missing (always at .venv/)
-	@test -n "$(VENV)" || $(MAKE) .venv VENV=.venv
-
-# The install recipes find their interpreter when they RUN, through `RUN_PY`, not through
-# `PYTHON`. `PYTHON` is fixed when this file is parsed, and on a fresh clone that is before
-# `venv` has made `.venv`, so `$(PIP)` there was the system interpreter: PEP 668 refused it
-# on a managed system, and elsewhere it installed into the system. `RUN_PY` asks again once
-# `venv` has run, in the same order `VENV` is detected. Only these recipes use it:
-# everything else runs after install, when the parse-time answer is already right.
-RUN_PY = $$(for v in $(VENV) .venv venv ../venv; do if [ -x "$$v/bin/python" ]; then echo "$$v/bin/python"; exit 0; fi; done; echo python3)
+# `make venv` makes the venv's pip run, since pip is what every install needs. A working
+# venv is left alone. Where Python runs and only pip is missing (a `uv venv`, a run
+# interrupted before pip was installed), ensurepip adds pip and keeps what is installed.
+#
+# The venv's Python must satisfy the library's `requires-python` (racecar's canon is
+# CANON_REQUIRES_PYTHON in scripts/lib/shared/_constants.py) and still be the minor version
+# `pyvenv.cfg` recorded when the venv was built. A venv
+# built through a link that moves, such as a version manager's `latest`, still runs after the
+# link moves, now as another minor version that reads another site-packages: every package is
+# gone and pip still runs, so the version is asked FIRST. A venv that fails either test, or
+# whose Python does not run, is rebuilt (--clear only where pyvenv.cfg says the directory is
+# already a venv) with `python3` when it satisfies the range, else the newest `python3.N` that
+# does. Builders are looked up on PATH without the venv's own bin, whose links may run the
+# version being replaced. Only `>=` and `<` on 3.N are read.
+_RC_REQUIRES_PYTHON = $(shell sed -n "/^\[project\]/,/^\[/{s/^requires-python *= *[\"']\([^\"']*\)[\"'].*/\1/p;}" $(LIB_PYPROJECT) 2>/dev/null | head -n 1)
+_RC_PY_MIN = $(shell printf '%s' '$(_RC_REQUIRES_PYTHON)' | sed -n 's/.*>= *3\.\([0-9][0-9]*\).*/\1/p')
+_RC_PY_MAX = $(shell printf '%s' '$(_RC_REQUIRES_PYTHON)' | sed -n 's/.*< *3\.\([0-9][0-9]*\).*/\1/p')
+venv: ## Create the venv (RC_VENV, default .venv) if its pip does not run
+	@lo='$(_RC_PY_MIN)'; hi='$(_RC_PY_MAX)'; \
+	p=; IFS=:; for d in $$PATH; do [ "$$d" -ef "$(RC_VENV)/bin" ] || p="$${p:+$$p:}$$d"; done; unset IFS; \
+	minor() { env PATH="$$p" "$$1" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null; }; \
+	fits() { m=$${1#3.}; [ -n "$$1" ] && [ "$$1" != "$$m" ] && { [ -z "$$lo" ] || [ "$$m" -ge "$$lo" ]; } && { [ -z "$$hi" ] || [ "$$m" -lt "$$hi" ]; }; }; \
+	have=$$(minor $(RC_VENV)/bin/python); \
+	built=$$(sed -n 's/^version\(_info\)\{0,1\} *= *\([0-9]*\.[0-9]*\).*/\2/p' $(RC_VENV)/pyvenv.cfg 2>/dev/null | head -n 1); \
+	if fits "$$have" && { [ -z "$$built" ] || [ "$$have" = "$$built" ]; } \
+	  && { $(RC_PIP) --version >/dev/null 2>&1 || $(RC_VENV)/bin/python -m ensurepip >/dev/null 2>&1; }; then exit 0; fi; \
+	py=; for c in python3 $$(n=$$(($${hi:-21} - 1)); while [ "$$n" -ge "$${lo:-8}" ]; do echo python3.$$n; n=$$((n - 1)); done); do \
+	  v=$$(minor "$$c") && fits "$$v" && { py=$$c; break; }; done; \
+	[ -n "$$py" ] || { echo "venv: no Python on PATH satisfies requires-python '$(_RC_REQUIRES_PYTHON)'; install one" >&2; exit 1; }; \
+	echo "venv: building $(RC_VENV) with $$py ($$v)"; \
+	env PATH="$$p" "$$py" -m venv $(if $(wildcard $(RC_VENV)/pyvenv.cfg),--clear) $(RC_VENV)
 
 install: venv system-deps ## Bootstrap: editable library install + system deps
-	$(RUN_PY) -m pip install -q --upgrade 'pip>=25.1'
-	$(RUN_PY) -m pip install -q -e $(LIB_DIR)
-	@if [ -n "$(SERVER_PYPROJECT)" ]; then \
-	  $(RUN_PY) -m pip install -q --group $(SERVER_PYPROJECT):runtime; \
-	fi
+	$(RC_PIP) install -q --upgrade 'pip>=25.1'
+	$(RC_PIP) install -q -e $(LIB_DIR)
+	@for p in $(_RC_DJANGO_PYPROJECT); do $(RC_PIP) install -q --group $$p:runtime || exit 1; done
 
 system-deps: ## Install system dependencies outside pip (see scripts/install_system_deps.sh)
 	bash scripts/install_system_deps.sh
 
+# The second pip line installs what racecar's delivered files need, whatever the repo's dev
+# group says: sync never rewrites that group, so an older repo's copy lacks the pin and the stubs.
+# The pylint pin moves with CANON_DEV_TOOLS (scripts/lib/shared/_constants.py).
 install-dev: install ## install + PEP 735 dev group + pre-commit hooks (requires pip >= 25.1)
-	$(RUN_PY) -m pip install -q --group $(LIB_PYPROJECT):dev
-	@if git rev-parse --git-dir >/dev/null 2>&1; then "$$(dirname $(RUN_PY))/pre-commit" install --hook-type pre-commit --hook-type commit-msg; else echo "install-dev: skipping pre-commit install (not a git repo)"; fi
-	@if grep -qi '"django' $(LIB_PYPROJECT); then $(RUN_PY) -m pip install -q --group $(LIB_PYPROJECT):django; fi
+	$(RC_PIP) install -q --group $(LIB_PYPROJECT):dev
+	$(RC_PIP) install -q 'pylint==4.0.9' types-PyYAML
+	@if git rev-parse --git-dir >/dev/null 2>&1; then $(RC_VENV)/bin/pre-commit install --hook-type pre-commit --hook-type commit-msg; else echo "install-dev: skipping pre-commit install (not a git repo)"; fi
+	@if grep -qi '"django' $(LIB_PYPROJECT); then $(RC_PIP) install -q --group $(LIB_PYPROJECT):django; fi
 
 check: _check ## Fast gate (pre-commit cadence): format, lint, docs, fast tests
 
@@ -320,7 +373,7 @@ check-full-full: ## check-full plus the macro tier — a cadence you choose, not
 # TRUE superset of `check`: restating its members here by name is what once let `check-full`
 # silently run none of the four gates this repo adds locally.
 _check_full:
-	@$(PYTHON) $(call racecar_script,gate_orchestrate.py) --make "$(MAKE)" \
+	@$(RC_PYTHON) $(call racecar_script,gate_orchestrate.py) --make "$(MAKE)" \
 	  _check lint-tests test-slow _check_static
 
 # The three read-only graders, grouped so the fan-out above is one sub-make rather than a
@@ -328,7 +381,7 @@ _check_full:
 _check_static: typecheck _arch
 
 audit: ## pip-audit dependency vulnerability scan (standalone; run weekly / on-demand)
-	$(PYTHON) -m pip_audit --strict
+	$(RC_PYTHON) -m pip_audit --strict
 
 fix: fmt ## Auto-fix formatting (isort + black; djhtml for Django templates)
 
@@ -343,8 +396,11 @@ fix: fmt ## Auto-fix formatting (isort + black; djhtml for Django templates)
 # `.racecar/templates/` is left out: its `.py` files are text `surface.py` renders into a
 # package, not code this repo runs, so neither rulebook grades them.
 PYFILES_GIT = git ls-files -z --cached --others --exclude-standard -- '*.py' ':!.racecar/templates/'
-PYFILES_FILTER = $(PYTHON) $(call racecar_script,check_content_blind.py) --exclude-delivered
-PYFILES_DELIVERED = $(PYTHON) $(call racecar_script,check_content_blind.py) --only-delivered
+PYFILES_FILTER = $(RC_PYTHON) $(call racecar_script,check_content_blind.py) --exclude-delivered
+PYFILES_DELIVERED = $(RC_PYTHON) $(call racecar_script,check_content_blind.py) --only-delivered
+# The Django projects' own files of one suffix, as git lists them: never a walk of $(RC_DJANGO),
+# which in the django shape is `.` and would reach an in-tree .venv.
+_RC_DJANGO_FILES = git ls-files -z --cached --others --exclude-standard -- $(foreach d,$(RC_DJANGO),'$(d)/*.$(1)')
 
 # CANON'S RULEBOOK FOR THE FILES RACECAR DELIVERED. The gates used to grade the delivered
 # tree with the ADOPTER's pyproject.toml, which is the wrong rulebook for files the adopter
@@ -387,7 +443,7 @@ RACECAR_CANON = $(firstword $(wildcard racecar-canon.toml))
 # routine) gets treated as the start of a variable reference on that second pass and silently
 # vanishes. Doubling it first means the second pass collapses `$$` back to the one `$` the
 # shell actually printed, instead of eating it.
-DELIVERED_IGNORE = $(if $(_DELIVERED_IGNORE_DONE),$(_DELIVERED_IGNORE_CACHE),$(eval _DELIVERED_IGNORE_CACHE := $(subst $$,$$$$,$(shell $(PYTHON) $(call racecar_script,check_content_blind.py) --delivered-regex 2>/dev/null)))$(eval _DELIVERED_IGNORE_DONE := 1)$(_DELIVERED_IGNORE_CACHE))
+DELIVERED_IGNORE = $(if $(_DELIVERED_IGNORE_DONE),$(_DELIVERED_IGNORE_CACHE),$(eval _DELIVERED_IGNORE_CACHE := $(subst $$,$$$$,$(shell $(RC_PYTHON) $(call racecar_script,check_content_blind.py) --delivered-regex 2>/dev/null)))$(eval _DELIVERED_IGNORE_DONE := 1)$(_DELIVERED_IGNORE_CACHE))
 
 # A racecar-delivered file is subtracted here, at the point the list is built, and not in
 # either formatter's config. black honours `exclude` / `extend-exclude` only while WALKING a
@@ -423,7 +479,7 @@ DELIVERED_IGNORE = $(if $(_DELIVERED_IGNORE_DONE),$(_DELIVERED_IGNORE_CACHE),$(e
 # optional in that command: without it a brand-new file is invisible to `fmt-check` and gets
 # reformatted by the commit hook, which is precisely the failure described below.
 #
-# This replaced FMT_PATHS := $(SRC) $(SERVER) $(wildcard tests). That list was NARROWER than
+# This replaced FMT_PATHS := $(SRC) $(RC_DJANGO) $(wildcard tests). That list was NARROWER than
 # the pre-commit hooks, which carry `types: [python]` and format every changed file. So the
 # old arrangement had a live failure: edit a root-level conftest.py or tools/ script, `make
 # fix` skips it, `fmt-check` passes, and then the commit hook reformats it. The comment that
@@ -453,10 +509,10 @@ fmt: ## Format in place (isort orders imports, black formats, djhtml reindents D
 	  $(PYFILES_GIT) >"$$raw" || { echo "fmt: git could not list the python files" >&2; exit 1; }; \
 	  $(PYFILES_FILTER) <"$$raw" >"$$list" || { echo "fmt: could not filter the delivered files" >&2; exit 1; }; \
 	  if [ -s "$$list" ]; then \
-	    xargs -0 $(PYTHON) -m isort --filter-files --settings-file $(LIB_PYPROJECT) <"$$list" && \
-	    xargs -0 $(PYTHON) -m black --config $(LIB_PYPROJECT) <"$$list"; \
+	    xargs -0 $(RC_PYTHON) -m isort --filter-files --settings-file $(LIB_PYPROJECT) <"$$list" && \
+	    xargs -0 $(RC_PYTHON) -m black --config $(LIB_PYPROJECT) <"$$list"; \
 	  fi
-	$(if $(SERVER),$(BIN)/djhtml $(SERVER))
+	$(if $(RC_DJANGO),@l=$$(mktemp); trap 'rm -f "$$l"' EXIT; $(call _RC_DJANGO_FILES,html) >"$$l" && if [ -s "$$l" ]; then xargs -0 $(RC_BIN)/djhtml <"$$l"; fi)
 
 # The COUNT is printed before either formatter runs, and it is the whole of what stops a
 # green from being ambiguous. A repo whose scope yields zero python files prints
@@ -477,16 +533,17 @@ fmt-check: ## Check formatting only — no writes
 	  rc=0; \
 	  printf 'fmt-check: grading %s owned file(s) under %s ...\n' "$$(tr -cd '\0' <"$$list" | wc -c | tr -d ' ')" '$(LIB_PYPROJECT)'; \
 	  if [ -s "$$list" ]; then \
-	    o=$$(xargs -0 $(PYTHON) -m isort --check-only --filter-files --settings-file $(LIB_PYPROJECT) <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; \
-	    o=$$(xargs -0 $(PYTHON) -m black --check --config $(LIB_PYPROJECT) <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; \
+	    o=$$(xargs -0 $(RC_PYTHON) -m isort --check-only --filter-files --settings-file $(LIB_PYPROJECT) <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; \
+	    o=$$(xargs -0 $(RC_PYTHON) -m black --check --config $(LIB_PYPROJECT) <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; \
 	  fi; \
 	  $(if $(RACECAR_CANON),$(PYFILES_DELIVERED) <"$$raw" >"$$list" || { echo "fmt-check: could not select the delivered files" >&2; exit 1; }; \
 	  if [ -s "$$list" ]; then \
 	    printf 'fmt-check: grading %s delivered file(s) under %s ...\n' "$$(tr -cd '\0' <"$$list" | wc -c | tr -d ' ')" '$(RACECAR_CANON)'; \
-	    o=$$(xargs -0 $(PYTHON) -m isort --check-only --filter-files --settings-file $(RACECAR_CANON) <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; \
-	    o=$$(xargs -0 $(PYTHON) -m black --check --config $(RACECAR_CANON) <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; \
+	    o=$$(xargs -0 $(RC_PYTHON) -m isort --check-only --filter-files --settings-file $(RACECAR_CANON) <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; \
+	    o=$$(xargs -0 $(RC_PYTHON) -m black --check --config $(RACECAR_CANON) <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; \
 	  fi;) \
-	  $(if $(SERVER),o=$$($(BIN)/djhtml --check $(SERVER) 2>&1) || { rc=1; printf '%s\n' "$$o"; };) \
+	  $(if $(RC_DJANGO),$(call _RC_DJANGO_FILES,html) >"$$list" || { echo "fmt-check: git could not list the templates" >&2; exit 1; }; \
+	  if [ -s "$$list" ]; then o=$$(xargs -0 $(RC_BIN)/djhtml --check <"$$list" 2>&1) || { rc=1; printf '%s\n' "$$o"; }; fi;) \
 	  if [ $$rc -ne 0 ]; then exit $$rc; fi; \
 	  echo "fmt-check: OK"
 
@@ -636,7 +693,7 @@ _RC_IGNORE_UNREADABLE := __racecar_ignore_paths_unreadable__
 # references this twice in its own body (a value plus an emptiness test), and is itself
 # referenced more than once downstream -- unmemoized, that compounds into double digits of
 # check_docs.py spawns per `make lint` (measured: 18, for what should be one).
-LINT_RCFILE_IGNORE = $(if $(_LINT_RCFILE_IGNORE_DONE),$(_LINT_RCFILE_IGNORE_CACHE),$(eval _LINT_RCFILE_IGNORE_CACHE := $(subst $$,$$$$,$(shell $(PYTHON) $(call racecar_script,check_docs.py) --print-ignore-paths || echo $(_RC_IGNORE_UNREADABLE))))$(eval _LINT_RCFILE_IGNORE_DONE := 1)$(_LINT_RCFILE_IGNORE_CACHE))
+LINT_RCFILE_IGNORE = $(if $(_LINT_RCFILE_IGNORE_DONE),$(_LINT_RCFILE_IGNORE_CACHE),$(eval _LINT_RCFILE_IGNORE_CACHE := $(subst $$,$$$$,$(shell $(RC_PYTHON) $(call racecar_script,check_docs.py) --print-ignore-paths || echo $(_RC_IGNORE_UNREADABLE))))$(eval _LINT_RCFILE_IGNORE_DONE := 1)$(_LINT_RCFILE_IGNORE_CACHE))
 LINT_IGNORE_PATHS = $(if $(LINT_TEST_IGNORE),$(LINT_RCFILE_IGNORE)$(if $(LINT_RCFILE_IGNORE),$(_RC_COMMA))$(LINT_TEST_IGNORE))
 
 # MAIN_PATHS / LINT_IGNORE_PATTERNS: the same disjointness for the CLI entry points, which
@@ -655,13 +712,13 @@ LINT_IGNORE_PATHS = $(if $(LINT_TEST_IGNORE),$(LINT_RCFILE_IGNORE)$(if $(LINT_RC
 # the repo declares none, pylint's own default is what is preserved -- an empty rcfile
 # list means the default is in force, and passing the flag without it would retire it.
 _RC_PYLINT_NAME_DEFAULT := ^\.\#
-MAIN_PATHS = $(shell find $(LINT_PATHS) $(SERVER) -name '__main__.py' \
-  -not -path '*/.*' -not -path '*/venv/*' 2>/dev/null)
+MAIN_PATHS = $(sort $(shell find $(LINT_PATHS) $(RC_DJANGO) -name '__main__.py' \
+  -not -path '*/.*' -not -path '*/venv/*' 2>/dev/null))
 # Memoized for the same reason LINT_RCFILE_IGNORE above is (same `$(subst $$,$$$$,...)`
 # guard, same reason): LINT_NAME_IGNORE and LINT_IGNORE_PATTERNS both reference this more than
 # once, and check_docs.py's own launch cost (a fresh python start) is not something
 # `make lint` should pay for per reference.
-LINT_RCFILE_NAME_IGNORE = $(if $(_LINT_RCFILE_NAME_IGNORE_DONE),$(_LINT_RCFILE_NAME_IGNORE_CACHE),$(eval _LINT_RCFILE_NAME_IGNORE_CACHE := $(subst $$,$$$$,$(shell $(PYTHON) $(call racecar_script,check_docs.py) --print-ignore-patterns || echo $(_RC_IGNORE_UNREADABLE))))$(eval _LINT_RCFILE_NAME_IGNORE_DONE := 1)$(_LINT_RCFILE_NAME_IGNORE_CACHE))
+LINT_RCFILE_NAME_IGNORE = $(if $(_LINT_RCFILE_NAME_IGNORE_DONE),$(_LINT_RCFILE_NAME_IGNORE_CACHE),$(eval _LINT_RCFILE_NAME_IGNORE_CACHE := $(subst $$,$$$$,$(shell $(RC_PYTHON) $(call racecar_script,check_docs.py) --print-ignore-patterns || echo $(_RC_IGNORE_UNREADABLE))))$(eval _LINT_RCFILE_NAME_IGNORE_DONE := 1)$(_LINT_RCFILE_NAME_IGNORE_CACHE))
 LINT_NAME_IGNORE = $(if $(LINT_RCFILE_NAME_IGNORE),$(LINT_RCFILE_NAME_IGNORE),$(_RC_PYLINT_NAME_DEFAULT))
 LINT_IGNORE_PATTERNS = $(if $(MAIN_PATHS),$(LINT_NAME_IGNORE)$(_RC_COMMA)^__main__\.py$$)
 
@@ -694,31 +751,34 @@ PYLINT_FATAL_BITS := 33
 # GNU, and both carry bit 1 of PYLINT_FATAL_BITS. So a single convention message in a
 # delivered file was reported as "DID NOT COMPLETE" (issue #151). `os.execv` replaces the
 # interpreter with pylint in the same process, so nothing sits between pylint and `$?`.
-# Usage: $(PYTHON) -c "$(PYLINT_ON_LIST)" <nul-list-file> <pylint args...>
+# Usage: $(RC_PYTHON) -c "$(PYLINT_ON_LIST)" <nul-list-file> <pylint args...>
 PYLINT_ON_LIST = import os, sys; paths = [p for p in open(sys.argv[1], encoding='utf-8').read().split(chr(0)) if p]; os.execv(sys.executable, [sys.executable, '-m', 'pylint', *sys.argv[2:], *paths])
 
 lint: ## pylint (summary view: count by message code) + no-upward-imports
 	@printf 'lint: running pylint on %s ...\n' '$(call scope_brief,$(LINT_PATHS))'
 	@case '$(LINT_IGNORE_PATHS)$(LINT_IGNORE_PATTERNS)' in *$(_RC_IGNORE_UNREADABLE)*) \
 	  printf 'lint: could not read ignore-paths from %s -- refusing to lint with a partial exclusion list\n' '$(LIB_PYPROJECT)' >&2; exit 1;; esac
-	@out=$$($(PYTHON) -m pylint -j 0 --rcfile $(LIB_PYPROJECT) $(if $(LINT_IGNORE_ALL),--ignore-paths='$(LINT_IGNORE_ALL)') $(if $(LINT_IGNORE_PATTERNS),--ignore-patterns='$(LINT_IGNORE_PATTERNS)') $(LINT_PATHS) 2>&1); status=$$?; \
-	  if [ -n "$(SERVER)" ]; then \
-	    printf 'lint: running pylint on %s (django plugin) ...\n' '$(SERVER)'; \
-	    djout=$$($(PYTHON) -m pylint --rcfile $(LIB_PYPROJECT) --load-plugins=pylint_django $(if $(LINT_IGNORE_ALL),--ignore-paths='$(LINT_IGNORE_ALL)') $(if $(LINT_IGNORE_PATTERNS),--ignore-patterns='$(LINT_IGNORE_PATTERNS)') $(SERVER) 2>&1); \
-	    status=$$(( status | $$? )); \
-	    out=$$(printf '%s\n%s' "$$out" "$$djout"); \
+	@out=$$($(RC_PYTHON) -m pylint -j 0 --rcfile $(LIB_PYPROJECT) $(if $(LINT_IGNORE_ALL),--ignore-paths='$(LINT_IGNORE_ALL)') $(if $(LINT_IGNORE_PATTERNS),--ignore-patterns='$(LINT_IGNORE_PATTERNS)') $(LINT_PATHS) 2>&1); status=$$?; \
+	  if [ -n "$(RC_DJANGO)" ]; then \
+	    printf 'lint: running pylint on %s (django plugin) ...\n' '$(strip $(RC_DJANGO))'; \
+	    djlist=$$(mktemp); $(call _RC_DJANGO_FILES,py) >"$$djlist"; \
+	    if [ -s "$$djlist" ]; then \
+	      djout=$$($(RC_PYTHON) -c "$(PYLINT_ON_LIST)" "$$djlist" --rcfile $(LIB_PYPROJECT) --load-plugins=pylint_django $(if $(LINT_IGNORE_ALL),--ignore-paths='$(LINT_IGNORE_ALL)') $(if $(LINT_IGNORE_PATTERNS),--ignore-patterns='$(LINT_IGNORE_PATTERNS)') 2>&1); \
+	      status=$$(( status | $$? )); \
+	      out=$$(printf '%s\n%s' "$$out" "$$djout"); \
+	    fi; rm -f "$$djlist"; \
 	  fi; \
 	  $(if $(RACECAR_CANON),raw=$$(mktemp); dlist=$$(mktemp); \
 	  $(PYFILES_GIT) >"$$raw" && $(PYFILES_DELIVERED) <"$$raw" >"$$dlist" || { echo "lint: could not select the delivered files" >&2; rm -f "$$raw" "$$dlist"; exit 1; }; \
 	  if [ -s "$$dlist" ]; then \
 	    printf 'lint: running pylint on the delivered tree under %s ...\n' '$(RACECAR_CANON)'; \
-	    cout=$$($(PYTHON) -c "$(PYLINT_ON_LIST)" "$$dlist" -j 0 --rcfile $(RACECAR_CANON) 2>&1); \
+	    cout=$$($(RC_PYTHON) -c "$(PYLINT_ON_LIST)" "$$dlist" -j 0 --rcfile $(RACECAR_CANON) 2>&1); \
 	    status=$$(( status | $$? )); \
 	    out=$$(printf '%s\n%s' "$$out" "$$cout"); \
 	  fi; rm -f "$$raw" "$$dlist"; ) \
 	  if [ -n "$(MAIN_PATHS)" ]; then \
 	    printf 'lint: running pylint on %s (entry-point profile) ...\n' '$(call scope_brief,$(MAIN_PATHS))'; \
-	    mout=$$($(PYTHON) -m pylint --rcfile $(LIB_PYPROJECT) $(if $(DELIVERED_IGNORE),--ignore-paths='$(DELIVERED_IGNORE)') --disable=$(MAIN_LINT_RELAX) $(MAIN_PATHS) 2>&1); \
+	    mout=$$($(RC_PYTHON) -m pylint --rcfile $(LIB_PYPROJECT) $(if $(DELIVERED_IGNORE),--ignore-paths='$(DELIVERED_IGNORE)') --disable=$(MAIN_LINT_RELAX) $(MAIN_PATHS) 2>&1); \
 	    status=$$(( status | $$? )); \
 	    out=$$(printf '%s\n%s' "$$out" "$$mout"); \
 	  fi; \
@@ -731,14 +791,14 @@ lint: ## pylint (summary view: count by message code) + no-upward-imports
 	  fi; \
 	  exit $$status
 	@printf 'lint: checking no-upward-imports in business modules ...\n'
-	@$(BIN)/pre-commit run no-upward-imports-in-business-modules --all-files
+	@$(RC_BIN)/pre-commit run no-upward-imports-in-business-modules --all-files
 
 # The `django` shape (a startproject site) has no library to pytest — its tests are Django's, run by the
 # framework's own runner (django > racecar). It defaults test/coverage to `manage.py test`;
 # every other shape keeps pytest. An owned Makefile can still override either recipe.
 ifeq ($(SHAPE),django)
 test: ## Django test runner (manage.py test); scope via TEST_ARGS=...
-	$(PYTHON) manage.py test $(TEST_ARGS)
+	$(RC_PYTHON) manage.py test $(TEST_ARGS)
 
 # The `django` shape has no tier split: `manage.py test` takes a label, not a path
 # glob, so there is nothing for SLOW_TIER_GLOB to filter. `test-fast` is the whole suite
@@ -746,9 +806,9 @@ test: ## Django test runner (manage.py test); scope via TEST_ARGS=...
 test-fast: test
 
 coverage: ## Django tests under branch coverage; HTML report at htmlcov/index.html
-	$(PYTHON) -m coverage run --branch manage.py test $(TEST_ARGS)
-	$(PYTHON) -m coverage report -m
-	$(PYTHON) -m coverage html
+	$(RC_PYTHON) -m coverage run --branch manage.py test $(TEST_ARGS)
+	$(RC_PYTHON) -m coverage report -m
+	$(RC_PYTHON) -m coverage html
 else
 # One captured pytest run, shared by both tiers. $(1) is the xdist `-n` value, or empty to
 # force serial; $(2) is extra pytest arguments.
@@ -770,15 +830,17 @@ else
 # pytest runs with the outer make's variables removed from its environment. GNU make exports
 # every command-line variable to its recipes, so under `make test-macro` a test that runs
 # `make` in a fixture repo would otherwise hand that repo racecar's PYTEST_ARGS.
+# PYTEST_ADDOPTS goes too: pytest reads it, so an inherited `-k` could select no test,
+# and a run that collects nothing reads as a pass.
 define pytest_run
-par=""; if [ -n "$(1)" ]; then $(PYTHON) -c "import xdist" >/dev/null 2>&1 && par="-n $(1)"; fi; \
+par=""; if [ -n "$(1)" ]; then $(RC_PYTHON) -c "import xdist" >/dev/null 2>&1 && par="-n $(1)"; fi; \
 	  junit="$(RESULTS_DIR)/$(TEST_LEG).xml"; mkdir -p "$(RESULTS_DIR)"; rm -f "$$junit"; \
-	  out=$$(env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS -u PYTEST_ARGS -u PYTEST_EXTRA -u XDIST_N -u TEST_LEG -u RESULTS_DIR \
-	    $(PYTHON) -m pytest -c $(LIB_PYPROJECT) $$par --tb=line --junitxml="$$junit" -o junit_family=xunit1 $(2) $(PYTEST_ARGS) 2>&1); \
+	  out=$$(env -u MAKEFLAGS -u MAKELEVEL -u MFLAGS -u RC_VENV -u VENV -u PYTEST_ADDOPTS -u PYTEST_ARGS -u PYTEST_EXTRA -u XDIST_N -u TEST_LEG -u RESULTS_DIR \
+	    $(RC_PYTHON) -m pytest -c $(LIB_PYPROJECT) $$par --tb=line --junitxml="$$junit" -o junit_family=xunit1 $(2) $(PYTEST_ARGS) 2>&1); \
 	  status=$$?; \
 	  if [ $$status -eq 5 ]; then echo "(no tests collected)"; exit 0; fi; \
 	  if [ $$status -ne 0 ] && [ ! -s "$$junit" ]; then printf '%s\n' "$$out" | tail -20; fi; \
-	  $(PYTHON) $(call racecar_script,results.py) "$$junit"; \
+	  $(RC_PYTHON) $(call racecar_script,results.py) "$$junit"; \
 	  if [ "$(RESULTS_DIR)" = "$(RESULTS_LOCAL)" ] && ! git check-ignore -q .rclocal 2>/dev/null; then rm -f "$$junit"; fi; \
 	  exit $$status
 endef
@@ -806,7 +868,7 @@ check-tests: ## Grade the tests themselves: pylint over the suites + the slow ti
 lint-tests: ## pylint over $(TEST_PATHS) under the test profile
 	@if [ -n "$(TEST_PATHS)" ] && [ "$(RACECAR_TEST_LINT)" = "true" ]; then \
 	  printf 'check-tests: running pylint on %s (test profile) ...\n' '$(call scope_brief,$(TEST_PATHS))'; \
-	  out=$$($(PYTHON) -m pylint --load-plugins=pylint_pytest --rcfile $(LIB_PYPROJECT) $(if $(DELIVERED_IGNORE),--ignore-paths='$(DELIVERED_IGNORE)') --disable=$(TEST_LINT_RELAX) $(TEST_PATHS) 2>&1); \
+	  out=$$($(RC_PYTHON) -m pylint --load-plugins=pylint_pytest --rcfile $(LIB_PYPROJECT) $(if $(DELIVERED_IGNORE),--ignore-paths='$(DELIVERED_IGNORE)') --disable=$(TEST_LINT_RELAX) $(TEST_PATHS) 2>&1); \
 	  status=$$?; \
 	  printf '%s\n' "$$out" | sed -nE 's/^.*: [A-Z][0-9]{4}: .*\(([a-z0-9-]+)\)$$/(\1)/p' | sort | uniq -c | sort -rn || true; \
 	  if [ $$status -ne 0 ]; then printf '%s\n' "$$out" | tail -1; exit $$status; fi; \
@@ -845,7 +907,7 @@ test-fast: ## pytest minus the slow and macro tiers, serial — the pre-commit c
 	  PYTEST_EXTRA="$(PYTEST_EXTRA) --ignore-glob='$(SLOW_TIER_GLOB)' --ignore-glob='$(MACRO_TIER_GLOB)'"
 
 coverage: ## pytest with branch coverage; HTML report at htmlcov/index.html
-	$(PYTHON) -m pytest -c $(LIB_PYPROJECT) \
+	$(RC_PYTHON) -m pytest -c $(LIB_PYPROJECT) \
 	  --cov=$(or $(PKG),$(SRC)) --cov-branch \
 	  --cov-report=term-missing --cov-report=html
 endif
@@ -885,18 +947,18 @@ typecheck: ## mypy (library + tests; the delivered tree under canon; the server 
 	@printf 'typecheck: running mypy on %s ...\n' '$(call scope_brief,$(TYPECHECK_PATHS))'
 	@delivered_ignore=$(if $(DELIVERED_IGNORE),'$(DELIVERED_IGNORE)',''); \
 	if [ -z "$$delivered_ignore" ]; then \
-	  $(PYTHON) -m mypy --config-file $(LIB_PYPROJECT) $(TYPECHECK_PATHS); \
+	  $(RC_PYTHON) -m mypy --config-file $(LIB_PYPROJECT) $(TYPECHECK_PATHS); \
 	else \
 	  raw=$$(mktemp); owned=$$(mktemp); trap 'rm -f "$$raw" "$$owned"' EXIT; \
 	  $(PYFILES_GIT) >"$$raw" || { echo "typecheck: git could not list the python files" >&2; exit 1; }; \
-	  $(PYTHON) $(call racecar_script,check_content_blind.py) --exclude-delivered <"$$raw" | tr '\0' '\n' >"$$owned" || { echo "typecheck: could not select the owned files" >&2; exit 1; }; \
+	  $(RC_PYTHON) $(call racecar_script,check_content_blind.py) --exclude-delivered <"$$raw" | tr '\0' '\n' >"$$owned" || { echo "typecheck: could not select the owned files" >&2; exit 1; }; \
 	  paths=""; \
 	  for d in $(TYPECHECK_PATHS); do \
 	    if grep -q "^$$d/" "$$owned"; then paths="$$paths $$d"; \
 	    else printf 'typecheck: skipping %s -- delivered-exclude would leave mypy nothing to check there\n' "$$d"; fi; \
 	  done; \
 	  if [ -n "$$paths" ]; then \
-	    $(PYTHON) -m mypy --config-file $(LIB_PYPROJECT) --exclude "$$delivered_ignore" $$paths; \
+	    $(RC_PYTHON) -m mypy --config-file $(LIB_PYPROJECT) --exclude "$$delivered_ignore" $$paths; \
 	  else \
 	    echo "typecheck: every TYPECHECK_PATHS entry is fully delivered content; nothing to check"; \
 	  fi; \
@@ -907,12 +969,14 @@ ifneq ($(RACECAR_CANON),)
 	  $(PYFILES_DELIVERED) <"$$raw" >"$$list" || { echo "typecheck: could not select the delivered files" >&2; exit 1; }; \
 	  if [ -s "$$list" ]; then \
 	    printf 'typecheck: running mypy on the delivered tree under %s ...\n' '$(RACECAR_CANON)'; \
-	    xargs -0 $(PYTHON) -m mypy --config-file $(RACECAR_CANON) <"$$list"; \
+	    xargs -0 $(RC_PYTHON) -m mypy --config-file $(RACECAR_CANON) <"$$list"; \
 	  fi
 endif
-ifneq ($(SERVER_PYPROJECT),)
-	@printf 'typecheck: running mypy on %s (django plugin) ...\n' '$(SERVER)'
-	@cd $(SERVER) && MYPYPATH=. $(abspath $(PYTHON)) -m mypy --config-file pyproject.toml .
+ifneq ($(_RC_DJANGO_PYPROJECT),)
+	@for d in $(patsubst %/pyproject.toml,%,$(_RC_DJANGO_PYPROJECT)); do \
+	  printf 'typecheck: running mypy on %s (django plugin) ...\n' "$$d"; \
+	  (cd "$$d" && MYPYPATH=. $(abspath $(RC_PYTHON)) -m mypy --config-file pyproject.toml .) || exit 1; \
+	done
 endif
 
 arch: _arch ## lint-imports + §1 upward + §3 CLI tree + packaging canon + surface orchestration (+ Django string-relations)
@@ -924,18 +988,18 @@ arch: _arch ## lint-imports + §1 upward + §3 CLI tree + packaging canon + surf
 # PYTHON.md §2 permits, and this grades its shape, so the exception is enforced rather
 # than trusted. A repo with no CLI has no entry point and the line is a no-op.
 _arch:
-	@out=$$($(if $(SERVER),PYTHONPATH=$(SERVER) )$(BIN)/lint-imports --config $(LIB_PYPROJECT) 2>&1); \
+	@out=$$($(if $(RC_DJANGO),PYTHONPATH=$(subst $(_RC_SPACE),:,$(strip $(RC_DJANGO))) )$(RC_BIN)/lint-imports --config $(LIB_PYPROJECT) 2>&1); \
 	  status=$$?; \
 	  if [ $$status -ne 0 ]; then printf '%s\n' "$$out"; exit $$status; fi; \
 	  printf '%s\n' "$$out" | grep -E "^Contracts:" || echo "import-linter: OK"
 	@if [ -n "$(PKG)" ]; then \
-	  $(PYTHON) $(call racecar_script,check_upward_imports.py) $$(find $(PKG) $(SERVER) -name '*.py' -not -path '*/.*' -not -path '*/venv/*'); \
+	  $(RC_PYTHON) $(call racecar_script,check_upward_imports.py) $$(find $(PKG) $(RC_DJANGO) -name '*.py' -not -path '*/.*' -not -path '*/venv/*'); \
 	else \
 	  echo "arch: skipping check_upward_imports ($(_NOT_PRESENT))"; \
 	fi
-	@mains=$$([ -n "$(PKG)" ] && find $(PKG) $(SERVER) -name '__main__.py' -not -path '*/.*' -not -path '*/venv/*' 2>/dev/null); \
+	@mains=$$([ -n "$(PKG)" ] && find $(PKG) $(RC_DJANGO) -name '__main__.py' -not -path '*/.*' -not -path '*/venv/*' 2>/dev/null); \
 	if [ -n "$$mains" ]; then \
-	  $(PYTHON) $(call racecar_script,check_deferred_imports.py) $$mains \
+	  $(RC_PYTHON) $(call racecar_script,check_deferred_imports.py) $$mains \
 	    && echo "check_deferred_imports: OK"; \
 	fi
 	@main=$$([ -n "$(PKG)" ] && find $(PKG) -name '__main__.py' -not -path '*/.*' -not -path '*/venv/*' -print -quit 2>/dev/null); \
@@ -944,33 +1008,33 @@ _arch:
 	elif [ -z "$$main" ]; then \
 	  echo "arch: skipping check_cli_commands ($(PKG) has no __main__.py — no CLI surface)"; \
 	else \
-	  out=$$($(PYTHON) $(call racecar_script,check_cli_commands.py) $(PKG) 2>&1); \
+	  out=$$($(RC_PYTHON) $(call racecar_script,check_cli_commands.py) $(PKG) 2>&1); \
 	  status=$$?; \
 	  if [ $$status -ne 0 ]; then printf '%s\n' "$$out"; exit $$status; fi; \
 	  printf '%s\n' "$$out" | tail -1; \
 	fi
-	@$(PYTHON) $(call racecar_script,check_packaging.py)
+	@$(RC_PYTHON) $(call racecar_script,check_packaging.py)
 # The pair. check_cli_commands above grades the HOW -- every node has __main__.py +
 # commands(), the listing matches, nothing runs at import. check_surface grades the WHAT:
 # the verbs that exist are the verbs the spec declared, in both directions. A tree can
 # satisfy every structural rule in §3 and still offer a verb nobody designed. It also grades
 # every row the spec serves on REST or MCP for its scope, in every shape. No-ops in a repo
 # with no surface.jsonl, which is most of them.
-	@$(PYTHON) $(call racecar_script,check_surface.py)
-	@$(PYTHON) $(call racecar_script,check_surface_orchestration.py)
-	@$(PYTHON) $(call racecar_script,check_test_isolation.py)
+	@$(RC_PYTHON) $(call racecar_script,check_surface.py)
+	@$(RC_PYTHON) $(call racecar_script,check_surface_orchestration.py)
+	@$(RC_PYTHON) $(call racecar_script,check_test_isolation.py)
 # The nounspace projection. check_surface_orchestration grades a vertical's SHAPE (does
 # this api front a lib); this grades whether the vertical should exist at all -- every noun
 # the ontology declares has one, every addressable vertical is a declared noun, and every
 # declared verb is reachable from that vertical's api. No-ops in a repo with no declared
 # term ontology, which is most of them.
-	@$(PYTHON) $(call racecar_script,lexicon.py) check --all
+	@$(RC_PYTHON) $(call racecar_script,lexicon.py) check --all
 # Make-level, not a shell `if`: the Django checker is delivered only to a repo that has a
 # manage.py (sync_scripts.DJANGO_SCRIPTS), so in every other repo the name resolves nowhere
 # — and `racecar_script` resolves before any shell runs. `ifneq` drops the untaken branch
 # from the recipe, so the `$(call)` is never expanded here. See the note on racecar_script.
 ifneq ($(_DJANGO_MNG),)
-	@$(PYTHON) $(call racecar_script,check_dj_model_ref_as_string.py)
+	@$(RC_PYTHON) $(call racecar_script,check_dj_model_ref_as_string.py)
 else
 	@echo "arch: skipping check_dj_model_ref_as_string (no manage.py found — not a Django project)"
 endif
@@ -983,7 +1047,7 @@ endif
 # `make racecar-upgrade`.
 check-overrides: ## Assert the repo has not overridden racecar (pyproject + racecar.mk)
 	@if [ -n "$(RACECAR_ROOT)" ]; then \
-	  PYTHONPATH="$(RACECAR_ROOT)/src" $(PYTHON) -m racecar.root.lib.upgrade._overrides --root .; \
+	  PYTHONPATH="$(RACECAR_ROOT)/src" $(_RC_RACECAR_PYTHON) -m racecar.root.lib.upgrade._overrides --root .; \
 	else \
 	  echo "check-overrides: skipping (RACECAR_ROOT unset; install racecar as a skill or pass RACECAR_ROOT=/path/to/racecar)"; \
 	fi
@@ -1032,7 +1096,7 @@ check-overrides: ## Assert the repo has not overridden racecar (pyproject + race
 # Restore by adding this step back between `check_required_docs` and the lexicon check, and
 # uncommenting the root Makefile's:
 #
-#     $(PYTHON) $(call racecar_script,check_content_blind.py) || fail="$$fail check_content_blind"; \
+#     $(RC_PYTHON) $(call racecar_script,check_content_blind.py) || fail="$$fail check_content_blind"; \
 #
 # The `--exclude-delivered` / `--only-delivered` / `--delivered-regex` uses of the same
 # script are file SELECTION for lint and typecheck, not the check, and they stay.
@@ -1064,18 +1128,18 @@ check-overrides: ## Assert the repo has not overridden racecar (pyproject + race
 # which compares against racecar's templates, belongs to `racecar upgrade`, not here.
 docs: ## doc-coherence pre-pass (links / §N / vocab) + doc graph + placement + changelog + brief
 	@fail=''; \
-	$(PYTHON) $(call racecar_script,check_docs.py) || fail="$$fail check_docs"; \
-	$(PYTHON) $(call racecar_script,check_doc_graph.py) || fail="$$fail check_doc_graph"; \
-	$(PYTHON) $(call racecar_script,check_file_placement.py) || fail="$$fail check_file_placement"; \
-	$(PYTHON) $(call racecar_script,check_required_docs.py) || fail="$$fail check_required_docs"; \
-	$(PYTHON) $(call racecar_script,lexicon.py) check --all || fail="$$fail lexicon"; \
-	$(PYTHON) $(call racecar_script,check_changelog.py) || fail="$$fail check_changelog"; \
+	$(RC_PYTHON) $(call racecar_script,check_docs.py) || fail="$$fail check_docs"; \
+	$(RC_PYTHON) $(call racecar_script,check_doc_graph.py) || fail="$$fail check_doc_graph"; \
+	$(RC_PYTHON) $(call racecar_script,check_file_placement.py) || fail="$$fail check_file_placement"; \
+	$(RC_PYTHON) $(call racecar_script,check_required_docs.py) || fail="$$fail check_required_docs"; \
+	$(RC_PYTHON) $(call racecar_script,lexicon.py) check --all || fail="$$fail lexicon"; \
+	$(RC_PYTHON) $(call racecar_script,check_changelog.py) || fail="$$fail check_changelog"; \
 	if ls docs/summary/*.md >/dev/null 2>&1; then \
-	  $(PYTHON) $(call racecar_script,check_brief.py) || fail="$$fail check_brief"; \
+	  $(RC_PYTHON) $(call racecar_script,check_brief.py) || fail="$$fail check_brief"; \
 	else \
 	  echo "docs: skipping check_brief (no docs/summary/ brief)"; \
 	fi; \
-	$(PYTHON) $(call racecar_script,surface.py) generate --surface cli --docs --strict || fail="$$fail surface-generate"; \
+	$(RC_PYTHON) $(call racecar_script,surface.py) generate --surface cli --docs --strict || fail="$$fail surface-generate"; \
 	if [ -n "$$fail" ]; then \
 	  echo "docs: finding(s) reported by:$$fail"; \
 	  exit 1; \
@@ -1101,7 +1165,7 @@ clean: ## Remove caches, *.pyc, .DS_Store, build artifacts (never the venv)
 DISTCLEAN_PATHS ?=
 
 distclean: clean ## clean + remove the virtualenv
-	rm -rf $(VENV) $(DISTCLEAN_PATHS)
+	rm -rf $(RC_VENV) $(DISTCLEAN_PATHS)
 
 racecar-sync: ## Pull racecar's canon into this repo (racecar.mk + the check scripts)
 	@# Named for its SUBJECT. Every other target racecar.mk delivers acts on this repo --
@@ -1115,10 +1179,10 @@ racecar-sync: ## Pull racecar's canon into this repo (racecar.mk + the check scr
 	@# reaching `racecar.lib.delivery._sync` would have every adopter depending on a private
 	@# leaf module, which is the layering this repo forbids -- and `-m` over a file path is
 	@# why a rename cannot outlive the call, the failure that broke this target in 0.80.0.
-	@if $(PYTHON) -c "import racecar" >/dev/null 2>&1; then \
-	  $(PYTHON) -m racecar sync --dest .; \
+	@if $(RC_PYTHON) -c "import racecar" >/dev/null 2>&1; then \
+	  $(RC_PYTHON) -m racecar sync --dest .; \
 	elif [ -n "$(RACECAR_ROOT)" ]; then \
-	  PYTHONPATH="$(RACECAR_ROOT)/src" $(PYTHON) -m racecar sync --dest .; \
+	  PYTHONPATH="$(RACECAR_ROOT)/src" $(_RC_RACECAR_PYTHON) -m racecar sync --dest .; \
 	else \
 	  echo "racecar not importable and RACECAR_ROOT unset -- pip install racecar, or pass RACECAR_ROOT=/path/to/racecar"; exit 1; \
 	fi
@@ -1134,10 +1198,10 @@ sync: ## DISABLED — renamed to racecar-sync; this target is removed on 2026-11
 	@exit 2
 
 racecar-upgrade: ## Report this repo's mechanical divergence from current racecar (writes nothing; clears .racecar bytecode)
-	@if $(PYTHON) -c "import racecar" >/dev/null 2>&1; then \
-	  $(PYTHON) -m racecar --root . upgrade; \
+	@if $(RC_PYTHON) -c "import racecar" >/dev/null 2>&1; then \
+	  $(RC_PYTHON) -m racecar --root . upgrade; \
 	elif [ -n "$(RACECAR_ROOT)" ]; then \
-	  PYTHONPATH="$(RACECAR_ROOT)/src" $(PYTHON) -m racecar --root . upgrade; \
+	  PYTHONPATH="$(RACECAR_ROOT)/src" $(_RC_RACECAR_PYTHON) -m racecar --root . upgrade; \
 	else \
 	  echo "racecar not importable and RACECAR_ROOT unset -- pip install racecar, or pass RACECAR_ROOT=/path/to/racecar"; exit 1; \
 	fi

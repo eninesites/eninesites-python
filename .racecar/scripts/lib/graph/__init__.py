@@ -1,25 +1,23 @@
 """The graph projection: read this repo's graphs, and render them as one block.
 
-`scripts/graph.py` is one command line over this and `racecar.graph.api.generate` is
-another, so a caller imports what it needs instead of loading a script by path.
+`scripts/graph.py` and `racecar.graph.api.generate` both import this package rather than
+load a script by path.
 
-Delivered WHOLE into an adopter's `.racecar/scripts/lib/graph/`, the same way
-`lib.lexicon` is: a package survives delivery exactly as a single file does.
+Delivered whole into an adopter's `.racecar/scripts/lib/graph/`.
 
 One verb, one module, each with a `run` that returns the verb's record and a `main` that
 `scripts/graph.py` dispatches to:
 
   `_generate`     project the declared graphs into the README's `## Graphs` block
-  `_check`        gate the corpus: topology and ontology
+  `_check`        check the corpus: topology and ontology
   `_materialize`  render the tree, or one view of it
   `_perimeter`    derive the real declaration set from the delivered checkers
   `_build`        materialize a graph at a destination from source material
 
-and `renderer.text`, every line those verbs print, rendered from their records. The
-topology and the ontology a graph is gated against are `lib.topology` and `lib.ontology`.
+`renderer.text` renders every line those verbs print, from their records. The topology and
+the ontology a graph is checked against are `lib.topology` and `lib.ontology`.
 
-The projection beneath `_generate`, bottom up -- each imports only from the ones above it
-in this list:
+The projection beneath `_generate`, bottom up; each imports only from those above it:
 
   `_readers`  one reader per graph; every count read from the artifact that owns it
   `_edges`    the authored arrows between graphs, closed against the tree

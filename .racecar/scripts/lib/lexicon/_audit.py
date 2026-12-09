@@ -1,8 +1,6 @@
 """Reading the TREE: what the CLI offers, what the code declares, where canon is.
 
-Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over. A module
-of its own so a caller imports what it needs: the tests, the `lexicon` noun's api and
-the delivered CLI all reach the same functions instead of loading a script.
+Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over.
 
 Complexity: O(A + S), A = one CLI audit (subprocess per leaf), S = delivered scripts parsed
 """
@@ -35,21 +33,12 @@ from lib.shared._root import not_present, package_dir
 def verb_gap(verb: str, offered: set[str] | None, reachable: set[str]) -> str | None:
     """Why a declared verb is not real, or None when it is.
 
-    Two independent questions, in the order a reader asks them.
+    First, does the command exist? `offered` is what the CLI answers to; `None` means there
+    is no CLI to ask (a noun served only by a delivered script), so the question is
+    unanswered rather than answered no.
 
-    **Does the command exist?** `offered` is what the CLI answers to. This is the question
-    the docs made a claim about, so it goes first. `None` means there is no CLI to ask --
-    a noun served only by a delivered script -- and the question is then unanswerable here
-    rather than answered no.
-
-    **Can anything but the CLI reach it?** `reachable` is what the noun's `api.py` exposes.
-    Every surface reaches a noun through its api, so a verb the api does not expose can
-    only ever be run from the command line.
-
-    Asking api first would bury the first answer under the second: a verb that is not a
-    command at all would be reported as an api problem. And `api` always holds at least
-    every verb the CLI offers, so membership of it is not evidence that a command
-    exists -- it is a strictly weaker fact.
+    Second, can anything but the CLI reach it? `reachable` is what the noun's `api.py`
+    exposes; a verb the api does not expose can only be run from the command line.
     """
     if offered is not None and verb not in offered:
         return "`python -m {module}` does not offer. The docs list a command that is not there."
@@ -62,12 +51,7 @@ def verb_gap(verb: str, offered: set[str] | None, reachable: set[str]) -> str | 
 
 
 def _cli_gap(verb: str, offered: set[str] | None) -> str | None:
-    """`verb_gap` with the api question withheld, for the one noun that cannot answer it.
-
-    Not a weaker check by preference -- a narrower one by necessity. The root has no api of
-    its own to read, and asking a different node's would produce a confident wrong answer,
-    which is worse than silence.
-    """
+    """`verb_gap` with the api question withheld, for the root, which has no api of its own."""
     if offered is not None and verb not in offered:
         return "`python -m {module}` does not offer. The docs list a command that is not there."
     return None
@@ -80,15 +64,11 @@ _VERBS = "VERBS"
 def api_functions(module: Path) -> set[str]:
     """Every name the vertical's `api` exposes: its own defs, plus what it re-exports.
 
-    Read with `ast`, never imported: this script grades trees it may be about to scaffold into,
-    and a vertical whose `api.py` does not import is exactly the state it reports. A re-export
-    (`from .lib._check import check`) counts — that is the cut vertex doing its job, not a gap
-    in it, and most verticals keep their verbs in `lib/` and surface them this way.
+    Read with `ast`, never imported: a vertical whose `api.py` does not import is a state
+    this reports. A re-export (`from .lib._check import check`) counts.
     """
-    # A verb large enough to own a colocated lib gets its own api beside the noun's, and the noun's
-    # `__main__.py` dispatches through it. That is the cut vertex one hop down, not a bypass:
-    # `racecar.api check` resolves the same chain transitively. So a verb's own sub-api counts as
-    # reachable.
+    # A verb's own sub-api beside the noun's counts as reachable: the noun's `__main__.py`
+    # dispatches through it.
     names: set[str] = set()
     declared: set[str] = set()
     for source in _api_sources(module):
@@ -118,7 +98,7 @@ def _api_sources(module: Path) -> list[Path]:
 
 
 def _parse(source: Path) -> ast.Module | None:
-    """Parse `source`, or None where it does not parse -- the state this grades, not a crash."""
+    """Parse `source`, or None where it does not parse."""
     try:
         return ast.parse(source.read_text(encoding="utf-8"))
     except (SyntaxError, OSError):
@@ -128,17 +108,8 @@ def _parse(source: Path) -> ast.Module | None:
 def _verbs_map_keys(node: ast.stmt) -> set[str]:
     """The string keys of a module-level `VERBS = {...}` dict literal.
 
-    A verb's CLI spelling and its Python binding are two different things, and
-    requiring them to be one string means a verb may only be spelled something Python permits
-    as a module-level name. `list` is a builtin -- this repo shadows it in
-    `racecar/lexicon/api.py` and pays a `redefined-builtin` suppression plus `mypy --strict`
-    coverage for the whole file to do it. `import` cannot be bound at ANY level of
-    indirection: `import.py` is a SyntaxError, so is `from x import import as y`, and
-    `importlib.import_module("pkg.import")` raises.
-
-    As a dict key the same word is just data. `VERBS` is optional, so a repo without it
-    is graded by binding name alone, and a repo may adopt it for one awkward verb and
-    leave the rest bound by name.
+    `VERBS` maps a CLI spelling to its Python binding, so a verb can be spelled `list` or
+    `import`. Optional: without it a repo is graded by binding name alone.
     """
     value = _verbs_value(node)
     if not isinstance(value, ast.Dict):
@@ -151,12 +122,7 @@ def _verbs_map_keys(node: ast.stmt) -> set[str]:
 
 
 def _verbs_value(node: ast.stmt) -> ast.expr | None:
-    """The value bound to module-level `VERBS`, annotated or not; None for anything else.
-
-    `VERBS: dict[str, Callable[..., object]] = {...}` is the typed spelling, and the one a
-    strict type checker needs: unannotated, a map of functions with different signatures
-    is inferred as `dict[str, function]`, and a `function` cannot be called.
-    """
+    """The value bound to module-level `VERBS`, annotated or not; None for anything else."""
     if isinstance(node, ast.AnnAssign) and node.value is not None:
         targets: list[ast.expr] = [node.target]
     elif isinstance(node, ast.Assign):
@@ -169,12 +135,7 @@ def _verbs_value(node: ast.stmt) -> ast.expr | None:
 
 
 def unreadable_verb_maps(module: Path) -> list[str]:
-    """Findings for a `VERBS` this checker cannot read.
-
-    Reported rather than skipped, because a `VERBS` built at run time (`dict(build_map())`)
-    silently exposes nothing: the verbs it declares would read as undeclared and the repo
-    would be told to write nodes it already has.
-    """
+    """Findings for a `VERBS` this checker cannot read (one built at run time)."""
     findings: list[str] = []
     for source in _api_sources(module):
         tree = _parse(source)
@@ -200,23 +161,13 @@ _EXPECTED: dict[str, set[str]] = {
     "boolean": {"bool"},
     "path": {"Path"},
     "integer": {"int"},
-    # A flag declared with `choices=` is a closed set, which is a different promise from
-    # a free string: the CLI will refuse anything outside it. The audit can see that, so
-    # the node can be held to it.
+    # A flag declared with `choices=` is a closed set; the node can be held to it.
     "enum": {"enum"},
 }
 
-#: Which kinds are a STRICTER version of which other kinds, local kind -> canon kinds it
-#: may narrow. Canon fixes `type` as `string`, and a repo whose `--type` takes an
-#: argparse `choices=` would otherwise be caught between two checks that cannot both be
-#: satisfied -- `enum` contradicts canon and `string` disagrees with the code. A closed
-#: set of strings is still strings, so canon stays true of every value the repo
-#: accepts; the repo has made a promise, not a different one.
-#:
-#: Deliberately one pair and not a computed lattice. `boolean` under `string` is not a
-#: narrowing -- a switch and a value-taking flag are not stricter versions of each other --
-#: and `path`/`integer` under `string` are the disagreements `_DISTINGUISHABLE` exists to
-#: catch. Widening is never allowed, which is why this maps one way only.
+#: Which kinds are a stricter version of which other kinds, local kind -> canon kinds it
+#: may narrow. An `enum` (argparse `choices=`) narrows canon's `string`. One pair, not a
+#: lattice; widening is never allowed.
 _NARROWS: dict[str, set[str]] = {"enum": {"string"}}
 
 _DISTINGUISHABLE = {"bool", "Path", "int", "enum"}
@@ -247,8 +198,7 @@ def flag_nodes(lexicon: Lexicon) -> list[Node]:
     Each node appears once, under its real path: the repo's own `param/` nodes, then an
     explicit `--canon`'s, then the delivered copy's. A node is canon when racecar wrote it,
     or a caller named its home as canon (`Lexicon.is_canon`). A word in two homes is
-    returned twice, the local node and the canon one, because the flag check grades the
-    first against the second.
+    returned twice, the local node and the canon one.
     """
     found: list[Node] = []
     for entry in lexicon.nodes(under="param"):
@@ -271,17 +221,12 @@ def flag_clashes(lexicon: Lexicon) -> list[tuple[str, str]]:
     """`(where, what)` for each param node that disagrees on its type with another node for
     the same word.
 
-    The union holds both, each under its own directory, and the graph keeps the first of
-    each side by precedence. Keeping one is not a reason to stay silent about what the other
-    said: two homes giving one word two meanings is a fact a reader needs. Two cases:
-
-    - **the same side** (both canon, or both the repo's own): the second disagrees with the
+    - the same side (both canon, or both the repo's own): the second disagrees with the
       first, which is the one in force;
-    - **the repo's own against canon**: a local node may extend the vocabulary and may not
-      redefine it, though it may NARROW it (`_NARROWS`) -- an `enum` where canon says
-      `string` is stricter, not false.
+    - the repo's own against canon: a local node may extend the vocabulary and may not
+      redefine it, though it may narrow it (`_NARROWS`).
 
-    Reported, never a stop: racecar flags, and a run fails on these only under `--strict`.
+    Reported; a run fails on these only under `--strict`.
     """
     first: dict[tuple[bool, str], Node] = {}
     out: list[tuple[str, str]] = []
@@ -317,11 +262,8 @@ def flag_clashes(lexicon: Lexicon) -> list[tuple[str, str]]:
 def has_cli(root: Path) -> bool:
     """Whether this repo has a CLI the audit can walk: a `__main__.py` in a package (§3).
 
-    The audit walks the repo's one package (`package_dir`), so a `__main__.py` anywhere else
-    is not one it can read. Counting it sent a repo with no package to an audit of `.`, which
-    fails on an import error that says nothing about vocabulary. The `__main__.py` files
-    racecar delivers under `.racecar/templates/` were enough to do that. A repo with no
-    package, or a package with no CLI, truthfully declares no flags: nothing to audit.
+    The audit walks the repo's one package (`package_dir`); a `__main__.py` elsewhere
+    (such as under `.racecar/templates/`) does not count.
     """
     package = package_dir(root)
     return package is not None and any(
@@ -331,13 +273,7 @@ def has_cli(root: Path) -> bool:
 
 
 def _flat_args(group: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """An arg list with mutually-exclusive groups flattened out of their `oneOf` nesting.
-
-    The CLI audit emits a mutex group as a nested `{"oneOf": [...]}` entry -- a deliberate
-    JSON-Schema construct, documented at `_args_from_parser`. A walker that read the top
-    level only would hide every flag inside a group from `declared_flag_types` and from
-    `undeclared_flags`.
-    """
+    """An arg list with mutually-exclusive groups flattened out of their `oneOf` nesting."""
     out: list[dict[str, Any]] = []
     for entry in group:
         if entry.get("oneOf"):
@@ -351,42 +287,27 @@ def _flat_args(group: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def audited(root: Path, package: Path) -> Iterator[None]:
     """Run one in-process CLI audit of `root` and leave the interpreter as it was.
 
-    `package` is the package directory to audit, walked by its name. There is no
-    package-less form: a repo with no package has nothing to audit (`cli_tree` says so).
+    `package` is the package directory to audit, walked by its name.
 
-    Three globals move under an audit and all three are put back:
+    Restored afterwards:
 
-    * **the working directory** -- the audit resolves its root against it, and handing it
-      an absolute path returns a childless tree that makes every flag look single-site;
-    * **one `sys.path` entry** -- `package.parent`, or `root` itself, because a `src/`
-      layout resolves as a NAMESPACE package and its nodes import as `src.<pkg>`;
-    * **whatever `sys.modules` gained** -- the audit imports each node's module to read
-      its `parser()`.
+    * the working directory -- the audit resolves its root against it;
+    * one `sys.path` entry -- `package.parent`, or `root` itself, because a `src/`
+      layout resolves as a namespace package and its nodes import as `src.<pkg>`;
+    * whatever `sys.modules` gained -- otherwise a second audit of a different repo with
+      the same package name gets the first repo's modules from the cache.
 
-    `sys.modules` is the one with no symptom where it is forgotten. A second audit of a
-    DIFFERENT repo whose package has the same name gets the first repo's modules
-    straight back out of the cache: `acme.__main__` is never re-imported, the walk finds
-    no subcommands, and the audit reports an empty tree for a repo that has a full one.
+    Only modules this audit added are dropped, never the whole `<pkg>.*` namespace: this
+    process may be the audited repo, with its own modules live and referenced. A path
+    entry that was already there is left.
 
-    Only modules this audit ADDED are dropped, never the whole `<pkg>.*` namespace: this
-    process may BE the audited repo, with its own modules live and referenced.
-    `racecar.host.api` binds `_apply` at import; dropping `racecar.host.lib._apply` from
-    `sys.modules` would leave that binding pointing at an orphan, so a later
-    `monkeypatch.setattr` would patch a freshly-imported copy while the caller went on
-    calling the original.
-
-    A path entry that was already there belongs to whoever put it there, so it is left.
-
-    A fourth is held still rather than put back: **bytecode writing** is off for the audit,
-    because importing the audited repo's modules would otherwise leave `__pycache__/`
-    inside it, and reading a repo is not a licence to write into it.
+    Bytecode writing is off for the audit, so no `__pycache__/` lands in the audited repo.
     """
     entry, top = str(package.parent), package.name
     previous = Path.cwd()
     added = entry if entry not in sys.path else None
-    # A copy of the package this process imported from somewhere ELSE -- an installed
-    # racecar, another checkout -- would be read in place of this tree's, so it steps
-    # aside for the audit and comes back after. A copy from this tree stays live.
+    # A copy of the package imported from elsewhere (an installed racecar, another
+    # checkout) steps aside for the audit and comes back after.
     foreign = _foreign_copies(package)
     for name in foreign:
         del sys.modules[name]
@@ -425,23 +346,12 @@ def _foreign_copies(package: Path) -> dict[str, ModuleType]:
 
 
 def _audit_module(root: Path) -> ModuleType:
-    """Import the CLI audit from wherever this repo keeps it, as a module private to
-    THIS root.
+    """Import the CLI audit from `scripts/` beside this file, as a module private to
+    this root.
 
-    Racecar and a synced repo both keep it flat in `scripts/` alongside this file, so
-    there is one layout to search rather than two. This file's own directory is tried as
-    well, which covers being imported by a test rather than run as a script. The repo
-    root goes on the path too: a `src/` layout resolves as a namespace package, so its
-    nodes import as `src.<pkg>` and that only works with the root itself importable.
-
-    Loaded by `load_file` under a name keyed on `root`, never via a bare `import
-    check_cli_commands` — `sys.modules` caches by name with no per-repo key, so a second
-    call against a DIFFERENT repo would otherwise silently return the first repo's
-    already-imported module object.
-
-    LOADING PUTS NOTHING ON `sys.path`. `audit_cli_tree()` does its own imports lazily,
-    during the caller's later use, so the path entry belongs to that use and not to this
-    load: each call site wraps the walk in `audited`, which puts it back.
+    Loaded by `load_file` under a name keyed on `root`, so a second repo never gets the
+    first one's module. Loading puts nothing on `sys.path`; each call site wraps the walk
+    in `audited`.
     """
     here = SCRIPTS
     for directory in (root / "scripts", here):
@@ -462,18 +372,14 @@ def _audit_module(root: Path) -> ModuleType:
 
 
 #: The two violations the CLI audit records for a node whose module did not import: a
-#: `__main__.py` that raised, and a runnable `.py` module that raised. Either way the node's
-#: argument surface was never read, so its verbs and flags are absent rather than empty.
+#: `__main__.py` that raised, and a runnable `.py` module that raised.
 _UNREAD = ("raised on import", "not importable: ")
 
 
 def unread_nodes(node: dict[str, Any]) -> list[str]:
     """Each CLI node the audit could not import, with the reason the audit recorded.
 
-    A node that did not import reports no verbs and no flags. Read as data, that is a noun
-    that offers nothing, and every check comparing the lexicon to it passes on an empty set.
-    Running under an interpreter where the package's own imports resolve somewhere else, or
-    nowhere, produces exactly this.
+    Such a node reports no verbs and no flags, which would otherwise read as empty.
     """
     out = [
         f"{node['pkg']} ({violation})"
@@ -486,32 +392,25 @@ def unread_nodes(node: dict[str, Any]) -> list[str]:
 
 
 def cli_tree(root: Path) -> dict[str, Any]:
-    """One CLI audit of `root`, walked by its package's NAME, refused where it read nothing.
+    """One CLI audit of `root`, walked by its package's name, refused where it read nothing.
 
-    The one way every reader here enters the audit, so none of them walks the bare
-    `src`. `src` has no `__init__.py`, so it is a NAMESPACE package: walked bare, every
-    node imports as `src.<pkg>.<noun>`, while the node's own
-    `from <pkg>.<noun> import api` resolves through whatever `<pkg>` is first on
-    `sys.path` -- an installed copy from another checkout, or none at all. A node that
-    fails records a violation and no subcommands, so a noun's verbs go missing while
-    `lexicon check` exits 0. Walked by name with `src/` first on the path, as `audited`
-    arranges, `<pkg>` is this tree's.
+    The one way every reader here enters the audit. Walked bare, `src` is a namespace
+    package and each node's `from <pkg>.<noun> import api` may resolve to another
+    checkout; walked by name with `src/` first on the path, `<pkg>` is this tree's.
 
     Closed by default (R-10): a tree with any node the audit could not import is a refusal,
-    never a partial answer. The same refusal `derive` makes.
+    never a partial answer, as `derive` does.
     """
     pkg = package_dir(root)
     if pkg is None:
-        # The audit reads the package's CLI. With no package it has no subject, and walking
-        # `src/` or `.` instead is the namespace walk this function exists to prevent.
+        # With no package the audit has no subject.
         raise LexiconError(f"the CLI audit did not run: {not_present(root)}")
     audit = _audit_module(root)
     try:
         with audited(root, pkg), contextlib.redirect_stdout(sys.stderr):
             tree: dict[str, Any] = audit.audit_cli_tree(pkg.name)
-    # The audit imports the repo's own code; a failure there, including a module that
-    # calls `sys.exit` as it is imported, is data, not the end of this command. What the
-    # imported modules print goes to stderr, so a `--json` command's stdout stays one
+    # The audit imports the repo's own code; a failure there, including `sys.exit` at
+    # import, is data. Imported modules print to stderr, so `--json` stdout stays one
     # document.
     except (Exception, SystemExit) as err:
         raise LexiconError(f"the CLI audit did not complete: {err}") from err
@@ -528,12 +427,7 @@ def cli_tree(root: Path) -> dict[str, Any]:
 
 
 def declared_flag_types(root: Path) -> dict[str, set[str]]:
-    """Map each flag spelling to the argparse types this repo declares it with.
-
-    Reuses the CLI audit rather than re-walking the tree: it already imports every node's
-    `parser()` and extracts the argument surface, and a second walk here would be a
-    second opinion about what the CLI declares.
-    """
+    """Map each flag spelling to the argparse types the CLI audit declares for it."""
     seen: dict[str, set[str]] = {}
 
     def walk(node: dict[str, Any]) -> None:
@@ -548,9 +442,8 @@ def declared_flag_types(root: Path) -> dict[str, set[str]]:
         for child in node.get("children") or []:
             walk(child)
 
-    # An audit that could not read the code has already refused, in `cli_tree`. So an
-    # empty result here is a CLI with no flags built yet, and each param the lexicon
-    # declares is then reported as declared and not built.
+    # An empty result here is a CLI with no flags built yet (`cli_tree` refuses an
+    # unreadable one).
     walk(cli_tree(root))
     return seen
 
@@ -573,13 +466,7 @@ def _well_formed(node: Node) -> str | None:
 
 
 def flag_sites(root: Path) -> dict[str, set[str]]:
-    """Map each flag spelling to the commands that accept it.
-
-    `declared_flag_types` collapses a flag to the TYPES it is declared with, which answers
-    "does the node's claim match the code". This answers a different question — how widely is
-    the word used — and the two cannot share a return value without one of them lying about
-    what it counts.
-    """
+    """Map each flag spelling to the commands that accept it."""
     sites: dict[str, set[str]] = {}
 
     def walk(node: dict[str, Any], prefix: str = "") -> None:
@@ -595,14 +482,11 @@ def flag_sites(root: Path) -> dict[str, set[str]]:
         for child in node.get("children") or []:
             walk(child, prefix)
 
-    # The PACKAGE, by name, with its parent first on `sys.path` -- never the bare `src`, which
-    # is `cli_tree`'s whole reason to exist. Python merges every `src` on the path into one
-    # namespace, so pointed at another repo in-process the audit would walk that repo's
-    # tree as well as this one's.
+    # The package, by name, with its parent first on `sys.path` (see `cli_tree`).
     #
-    # Sites are keyed WITHOUT the package prefix -- `api check`, and the root's own verbs as
-    # `racecar check` -- where `cli_verbs` keys modules WITH it. A reader comparing the two
-    # strips it first; `_status.site_noun` is that one strip.
+    # Sites are keyed without the package prefix -- `api check`, and the root's own verbs as
+    # `racecar check` -- where `cli_verbs` keys modules with it. `_status.site_noun` strips
+    # it.
     tree = cli_tree(root)
     walk(tree, prefix=f"{tree['pkg']}." if tree.get("children") else "")
     return sites
@@ -611,17 +495,9 @@ def flag_sites(root: Path) -> dict[str, set[str]]:
 def script_flag_sites(root: Path) -> dict[str, set[str]]:
     """Each flag a script under `scripts/` accepts, and the scripts that accept it.
 
-    Read with `ast`, never imported. These files are entry points -- importing one to ask what
-    flags it takes runs whatever it does at import time, and several of them walk the tree or
-    shell out. A static read of `add_argument("--x")` gets the literal spellings, which is the
-    same limitation `check_cli_commands._scan_argparse_source` documents for `add_parser`: a
-    name assembled at run time is out of reach here and is equally out of reach for anyone
-    reading the source, so the limit is symmetric.
-
-    Symlinks are skipped. Racecar delivers its own checkers into `.racecar/scripts/` and links them
-    back from `scripts/`, so following them would count one file twice. In an adopter `scripts/`
-    holds their own scripts and `.racecar/scripts/` holds racecar's -- which are racecar's to grade,
-    not theirs.
+    Read with `ast`, never imported: these entry points act at import time. Only literal
+    `add_argument("--x")` spellings are seen. Symlinks are skipped, so racecar's own
+    delivered checkers linked from `scripts/` are not counted twice.
     """
     sites: dict[str, set[str]] = {}
     directory = root / "scripts"
@@ -651,12 +527,10 @@ def script_flag_sites(root: Path) -> dict[str, set[str]]:
 
 
 def script_flag_types(root: Path) -> dict[str, set[str]]:
-    """Each flag a script under `scripts/` declares, mapped to the TYPES it declares it with.
+    """Each flag a script under `scripts/` declares, mapped to the types it declares it with.
 
-    The same static read as `script_flag_sites`, carrying `type=`/`action=` as well as the
-    spelling. A delivered checker cannot import the scripts it grades -- several walk the
-    tree at import time -- so the types come from the AST, in `declared_flag_types`'
-    vocabulary so the two can be unioned.
+    The same static read as `script_flag_sites`, in `declared_flag_types`' vocabulary so
+    the two can be unioned.
     """
     types: dict[str, set[str]] = {}
     directory = root / "scripts"
@@ -698,17 +572,13 @@ def script_flag_types(root: Path) -> dict[str, set[str]]:
 
 
 def cli_verbs(root: Path) -> dict[str, set[str]]:
-    """Each module's subcommands, from the live CLI audit: the verbs actually IMPLEMENTED.
+    """Each module's subcommands, from the live CLI audit: the verbs actually implemented.
 
-    Not `api_functions`, which returns every name a vertical's api exposes -- helpers
-    included, 27 of them for `arch` -- and is right for the subset test `findings()` makes
-    and wrong as the denominator of a coverage fraction. What a noun OFFERS is its argparse
-    subcommand set, which is the same thing an operator can type.
+    Not `api_functions`, which includes helpers.
     """
     verbs: dict[str, set[str]] = {}
 
-    # Keyed by the module's full dotted name, `racecar.api`: the audit is walked by the
-    # package's name (`cli_tree`), so every node's `pkg` already reads that way.
+    # Keyed by the module's full dotted name, `racecar.api`.
     def walk(node: dict[str, Any]) -> None:
         for sub in node.get("subcommands") or []:
             if sub.get("name"):
@@ -741,10 +611,8 @@ def cli_args(root: Path) -> dict[tuple[str, str], tuple[dict[str, Any], ...]]:
     return out
 
 
-#: argparse's two group constructors. Both return an object whose `add_argument` appends to
-#: the PARENT parser's own actions, so a flag added to a group made from a verb's parser is
-#: that verb's flag. The live CLI audit reads them for free because it asks argparse; this
-#: static read has to follow the group back to its parser.
+#: argparse's two group constructors. A flag added to a group made from a verb's parser
+#: is that verb's flag.
 _GROUP_METHODS = ("add_mutually_exclusive_group", "add_argument_group")
 
 
@@ -753,10 +621,8 @@ def _hold_groups(tree: ast.AST, holder: dict[str, str]) -> None:
 
     `scope = gen.add_mutually_exclusive_group()` then `scope.add_argument("--all")`: the
     group holds `gen`'s verb. Repeated until a pass adds nothing, so a group made from a
-    group resolves; `holder` only grows over finitely many names, so it ends. `holder` is
-    keyed by bare name across the file, so a script reusing one group name for two verbs
-    credits both to one: the limit parser names already carry, extended to group names
-    rather than fixed here.
+    group resolves. Keyed by bare name across the file, so one group name reused for two
+    verbs credits both to one.
     """
     grew = True
     while grew:
@@ -797,15 +663,8 @@ def _owner_verb(owner: ast.expr, holder: dict[str, str]) -> str | None:
 def script_surface(root: Path, noun: str) -> dict[str, set[str]]:
     """`{verb: {long flags}}` for a noun backed by `scripts/<noun>.py`, read statically.
 
-    The projection accepts TWO routes to code -- `src/<pkg>/<noun>/` or a delivered
-    `scripts/<noun>.py` -- because a delivered checker ships to repos that never installed
-    the package and cannot import what it grades. The CLI audit only ever sees the first
-    route, so without this a script-backed noun reads as implemented-by-nothing and
-    never appears in the coverage table at all. `lexicon` is one: four verbs, all of
-    them real, none of them visible to the audit.
-
-    Static, for the reason `script_flag_sites` is: importing a script to ask what flags it
-    takes runs whatever it does at import time, and several of these walk the tree.
+    The CLI audit only sees `src/<pkg>/<noun>/`; this covers the delivered-script route
+    (`lexicon` is one). Static, as `script_flag_sites` is.
     """
     path = root / "scripts" / f"{noun}.py"
     if not path.is_file() or path.is_symlink():
@@ -844,11 +703,9 @@ def script_surface(root: Path, noun: str) -> dict[str, set[str]]:
             and arg.value.startswith("--")
         }
 
-    # A shared options helper -- `def _add_common(sub): sub.add_argument("--root", ...)` --
-    # is the common idiom for flags several verbs take, and reading only direct calls
-    # misses every one of them. Collect what each such function adds to its first
-    # parameter, then attribute it wherever that function is called with a verb's
-    # parser.
+    # A shared options helper (`def _add_common(sub): sub.add_argument("--root", ...)`):
+    # collect what each such function adds to its first parameter, then attribute it
+    # wherever that function is called with a verb's parser.
     shared: dict[str, set[str]] = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.FunctionDef) or not node.args.args:
@@ -885,7 +742,5 @@ def script_surface(root: Path, noun: str) -> dict[str, set[str]]:
     return verbs
 
 
-# The loader under a public name. `_audit_module` is private to how it works -- per-root
-# `importlib` so `sys.modules` cannot hand a second repo the first one's module -- and WHAT it
-# is, the way into the CLI audit, is the package's to offer its own modules.
+# The loader under a public name: the way into the CLI audit.
 audit_module = _audit_module

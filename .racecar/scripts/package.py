@@ -5,18 +5,12 @@
     package.py audit     check the commits already made
     package.py create    scaffold the library and/or the server (racecar's route only)
 
-Delivered to adopters, so it imports no `racecar` package. `commit` and `audit` run here in
-full.
-`create` does not: it scaffolds from racecar's templates and renders the server with
-racecar's generator, neither of which is delivered, so this route says so and exits 2, and
-`python -m racecar.package create` is where it runs.
+Delivered to adopters, so it imports no `racecar` package. `create` needs racecar's templates
+and generator, so here it says so and exits 2; `python -m racecar.package create` runs it.
 
-**The implementation is `lib/package/`**, one module per verb (`_commit`, `_audit`,
-`_create`), each with a `run` that returns the verb's record
-and a `main` over the values this file's parser produced. This file is the command line
-over them and nothing else, the shape `lexicon.py` has. `python -m racecar.package` builds
-its parser with `parser()` below and hands its argv to `main()`, so the two routes offer
-one command.
+The command line over `lib/package/`, one module per verb (`_commit`, `_audit`, `_create`),
+each with a `run` that returns the verb's record and a `main`. `python -m racecar.package`
+builds its parser with `parser()` and hands its argv to `main()`.
 
 Complexity: O(C) in the commits `audit` reads; otherwise O(1) plus a runbook's run
 """
@@ -44,21 +38,9 @@ VERBS: tuple[tuple[str, str], ...] = (
 def parser(prog: str = "package.py") -> argparse.ArgumentParser:
     """The command line, for this script and for every route that wraps it.
 
-    One parser, so `python -m racecar.package` offers exactly these flags with exactly
-    this help: a wrapper that built its own would drift from it one word at a time.
-
-    **Nesting is dependency.** The surface flags mean nothing without `--django`. The
-    parser does not enforce that with mutually-exclusive groups -- `create` reports what it
-    would need and skips, which is the same answer with a better message.
-
-    **`--rest`, never `--api`.** `docs/lexicon/artifact/surface.md` says the word carries
-    two racecar senses "and the two are not yet separated": the layer at `src/<pkg>/api`
-    and the network face projected from it. Here no flag names the layer, and the
-    projection is `--rest`, so the unresolved word never reaches the CLI.
-
-    **No `--web`.** It is a real surface kind in the vocabulary and in the host expander's
-    vhost handling, and nothing scaffolds one. A flag would promise a generator that does
-    not exist.
+    The surface flags mean nothing without `--django`; `create` reports what it would need
+    and skips rather than the parser refusing. The REST face is `--rest`, never `--api`.
+    There is no `--web`, because nothing scaffolds one.
     """
     helps = dict(VERBS)
     built = _cli.NounParser(

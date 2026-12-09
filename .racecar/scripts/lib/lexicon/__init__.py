@@ -1,12 +1,8 @@
 """The lexicon's checks, as a package.
 
-Everything that reads the graph, grades it, or writes to it. `scripts/lexicon.py` is one
-command line over this and `racecar.lexicon.api` is another, so a caller imports what it
-needs instead of loading a script by path to reach a function.
-
-Delivered WHOLE into an adopter's `.racecar/scripts/`, the same way `lib.packaging` is: a
-package survives delivery exactly as a single file does, so nothing here argues for one big
-module.
+Everything that reads, grades or writes the lexicon. `scripts/lexicon.py` and
+`racecar.lexicon.api` are two routes over it. Delivered whole into an adopter's
+`.racecar/scripts/`, like `lib.packaging`.
 
 One verb, one module, each with a `main` that `scripts/lexicon.py` dispatches to:
 
@@ -22,7 +18,7 @@ The layers beneath them, bottom up — each imports only from the ones above it 
   `_nodes`     what a node declares, and where declarations live
   `_audit`     what the CLI offers and the code declares; where canon is
   `_terms`     the term scan: a retired word still cited somewhere
-  `_graph`     THE LIST -- `(domain, noun, verb, node)` -- and the reads a run makes once
+  `_graph`     the list, `(domain, noun, verb, node)`, and the reads a run makes once
   `_scaffold`  the entries `create` and `check --apply` write
   `_derive`    the entries the cli implements and the lexicon lacks, as `create` commands;
               also the `derive` verb

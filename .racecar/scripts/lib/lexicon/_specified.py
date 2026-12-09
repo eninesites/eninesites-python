@@ -1,13 +1,8 @@
 """The `specified` rule: a line in `surface.jsonl` that no lexicon node declares.
 
-Part of `lib.lexicon`, the package `scripts/lexicon.py` is a command line over. The lexicon
-is the one place anyone states what they want, and `surface.jsonl` records what was built
-from it. Each is graded against the code by its own checker -- the lexicon by the
-`implemented` rule here, the spec by `check_surface.py` -- so the two agree about every BUILT
-command because each agrees with the same code. A `proposed` line for a command that is not
-built reaches neither: `check_surface.py` exempts a plan from the code axis, and no
-other check here reads the spec. That line is a plan nobody wrote into the lexicon, and
-this rule is the comparison that sees it, reading the spec as text and loading no code.
+Part of `lib.lexicon`, the package behind `scripts/lexicon.py`. A `proposed` line for a
+command that is not built is checked by neither `implemented` nor `check_surface.py`; this
+rule compares the spec, read as text, against the lexicon, loading no code.
 
 Complexity: O(S + R), S = spec lines, R = tuples in the list
 """
@@ -36,12 +31,9 @@ def _declared(g: Graph) -> set[tuple[str, str]]:
 def undeclared_rows(g: Graph) -> list[Answer]:
     """Every spec line whose command the lexicon does not declare.
 
-    Asked only of the corpus's own domain (`corpus_domain`), because the spec is the
-    package's and only that domain declares the package's commands; a run over
-    `--domain ansible` has nothing to say about racecar's spec. A repo with no
-    `surface.jsonl` has nothing to compare, which is its choice (the file is optional), so
-    that is no answer rather than a finding. A spec that does not parse is one finding
-    naming the line, never a silent skip.
+    Asked only of the corpus's own domain (`corpus_domain`), which declares the package's
+    commands. No `surface.jsonl` returns no answer. A spec that does not parse is one
+    finding naming the line.
     """
     domain = corpus_domain(g.lexicon)
     if g.selected and domain not in g.selected:

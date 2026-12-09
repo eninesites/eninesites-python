@@ -1,20 +1,14 @@
 """Deriving: the lexicon entries a repo's cli implements and its lexicon does not declare.
 
-Part of `lib.lexicon`. For code written before its lexicon entries: it reads what the cli
-offers, through the same CLI audit every other lexicon reader uses (`_audit`), and names
-each noun, verb and param missing from the lexicon as the `lexicon create` command that
-would declare it. By default that list is the whole output; with `apply` each command is
-run through `declare`, get-or-create, so a second run finds nothing left to derive.
+Part of `lib.lexicon`. Reads what the cli offers through the CLI audit (`_audit`) and
+names each noun, verb and param missing from the lexicon as the `lexicon create` command
+that would declare it. With `apply`, each command runs through `declare`
+(get-or-create), so a second run finds nothing.
 
-It reads the code and writes only the lexicon. It never grades the code, never edits it,
-and never deletes an entry the code lacks: a declared verb with no code behind it is the
-cli face's finding (`racecar.surface check`), and removing a declaration is a decision.
-
-What it cannot derive, it does not write: every new entry's summary is a TODO and its
-bearing `draft`, so a derived word reads as named-but-undefined until a person writes what
-it means. A param is a flag the verb accepts (its long spelling without the dashes) or a
-positional (its name), never the `--json` every verb carries or `-h`. It is listed on the
-verb; a shared `param/` node is `check --apply`'s to write, once a second verb lists it.
+It writes only the lexicon: it never edits the code or deletes an entry the code lacks.
+Each new entry's summary is a TODO and its bearing `draft`. A param is a verb's long
+flag without dashes, or a positional's name, never `--json` or `-h`; it is listed on the
+verb, and a shared `param/` node is `check --apply`'s to write.
 
 Complexity: O(N + V + P) over the audited nodes, verbs and params, plus one CLI audit
 """
@@ -53,9 +47,7 @@ class Derived(NamedTuple):
     def command(self) -> str:
         """The command that declares it, exactly as a person would type it.
 
-        The DELIVERED script, because that is the spelling that runs wherever this does:
-        `lexicon derive` is delivered to repos that never installed racecar, where
-        `python -m racecar.lexicon` names a package that is not there.
+        The delivered script, since `lexicon derive` runs in repos without racecar.
         """
         parts = [f"python3 {DELIVERY_DIR}/lexicon.py create", f"--noun {self.noun}"]
         if self.verb is not None:
@@ -85,8 +77,7 @@ def implemented(root: Path) -> dict[str, dict[str, list[str]]]:
     package = package_dir(root)
     if package is None:
         raise LexiconError(f"{root}: no package under src/ to derive a lexicon from")
-    # A node that did not import reports no verbs, so deriving from it would propose its
-    # sub-packages as nouns and none of its verbs; `cli_tree` refuses that tree outright.
+    # `cli_tree` refuses a tree with a node that did not import.
     tree = cli_tree(root)
     found: dict[str, dict[str, list[str]]] = {}
 
@@ -145,9 +136,10 @@ def apply_derived(lexicon: Lexicon, derived: list[Derived]) -> list[str]:
 
 
 def run(root: Path, lexicon: Lexicon, *, apply: bool = False) -> dict[str, list[str]]:
-    """`{"commands", "declared"}`: the create commands the cli implies, and with `apply`
-    the lexicon paths running them wrote. One CLI audit, so what is printed and what is
-    applied are the same list."""
+    """`{"commands", "declared"}`: create commands implied, and paths `apply` wrote.
+
+    One CLI audit, so the printed and applied lists are the same.
+    """
     found = derive(root, lexicon)
     written = apply_derived(lexicon, found) if apply else []
     return {"commands": [e.command() for e in found], "declared": written}

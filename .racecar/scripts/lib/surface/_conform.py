@@ -8,14 +8,12 @@ declaration. Each item carries the finding (`check` prints it), the change that 
 deciding between the lexicon and the code. `upgrade` leaves those for a person or the
 `/racecar-surface` skill, and `update` keeps listing them until they are done.
 
-What `upgrade` does by itself is narrow on purpose, because the thing it must never do is
-break code that runs:
+`upgrade` makes only changes that cannot break running code:
 
 - write a missing package file (`errors.py`, `schema.py`, `lib/cli.py`,
   `lib/renderer/json.py`, the three `lib/error/` modules, the root `__main__.py`) only when
-  nothing else in the package already defines what that file would, since a second
-  `ApiError` beside the first is a second home, not a fix. The `lib/error/` modules are
-  copied from `scripts/lib/shared/error/`, not rendered from the template;
+  nothing else in the package already defines what that file would. The `lib/error/`
+  modules are copied from `scripts/lib/shared/error/`, not rendered from the template;
 - write a noun's missing package markers and renderer, and its `lib/results.py` only when
   no module of the noun declares a TypedDict already;
 - build a declared noun that has no code at all, and add a declared verb to a noun that
@@ -53,6 +51,7 @@ from ._form import (
     package_of,
     package_source,
     package_state,
+    stale_copies,
 )
 from ._invocations import KEY, absent
 
@@ -81,9 +80,8 @@ _NOUN_WRITES = (
 class Applied(NamedTuple):
     """What one mechanical change did: its report lines, and the files it wrote.
 
-    The files are returned as paths rather than recovered from the report lines, which are
-    for a person and may hold a path with a space in it. A change that formats its own
-    output (`create` does) returns no paths, so nothing is formatted twice.
+    A change that formats its own output (`create` does) returns no paths, so nothing is
+    formatted twice.
     """
 
     lines: list[str]
@@ -130,9 +128,11 @@ ITEM_KINDS = frozenset(
         "build-verb",
         "build-verb-waits",
         "verb-undeclared",
+        "leaf-verbs",
         "kind-undeclared",
         "invocation-absent",
         "transcript-differs",
+        "copy-differs",
         "row-add",
         "row-waits",
         "row-not-literal",
@@ -181,8 +181,7 @@ def _home(
     """The one module under `directory` that already does a file's job, if any.
 
     That is the module defining the most of `names` at module level, and it must define at
-    least two of them when there are two to define: one common name (`parse_args`) in an
-    unrelated module is a coincidence, not a home.
+    least two of them when there are two to define.
     """
     best_path: Path | None = None
     best_hits: list[str] = []
@@ -278,6 +277,31 @@ def _package_items(root: Path, package: str) -> list[Item]:
     return items
 
 
+def _shown(root: Path, path: Path) -> Path:
+    """`path` as the repo's own tree names it (`.racecar/...`), else as it is."""
+    try:
+        return path.resolve().relative_to(root.resolve())
+    except ValueError:
+        return path
+
+
+def _copy_items(root: Path, package: str) -> list[Item]:
+    """A file copied into the package verbatim (`lib/cli.py`, `lib/error/`) that is not
+    its source: an older copy, or one edited in place. `upgrade` writes only an absent
+    file, so nothing else ever moves a copy. Judgment, never a mechanical change: nouns
+    built against an older copy can depend on what it had."""
+    items = []
+    for copy, source in stale_copies(package_root(root) / package):
+        shown = _shown(root, source)
+        finding = f"{copy}: is not {shown}, the file it is a verbatim copy of"
+        text = (
+            f"replace {copy} with {shown}, then fix what used the old copy; a change "
+            "wanted in it is a change to racecar"
+        )
+        items.append(Item("copy-differs", finding, text, None))
+    return items
+
+
 def _blocked(root: Path, package: str, name: str, package_ok: bool) -> str | None:
     """Why `create` would refuse to write into `name` now, or None when it would write.
 
@@ -290,17 +314,19 @@ def _blocked(root: Path, package: str, name: str, package_ok: bool) -> str | Non
     parts = name.split(".")
     for depth in range(1, len(parts)):
         above = ".".join(parts[:depth])
-        if noun_state(noun_of(root, package, above))[0] == "breaks":
+        state = noun_state(noun_of(root, package, above))[0]
+        if state == "breaks":
             return f"{above}, above it, does not conform"
+        if state == "leaf":
+            return f"{above}, above it, is a verb leaf and takes nothing beneath it"
     return None
 
 
 def _judgment(n: Noun, brk: Break) -> Item:
     """The judgment item for one break, keyed on its kind, never on its wording.
 
-    A test file is the case that matters most. A test file that exists without a literal
-    `SAMPLES` holds tests somebody wrote, and replacing it from the template would delete
-    them, so its line says to keep them; an absent one is written from the template.
+    A test file that exists without a literal `SAMPLES` holds tests somebody wrote, so its
+    line says to keep them; an absent one is written from the template.
     """
     template = "templates/cli/noun-tests/"
     plaintext = n.dir / "lib" / "renderer" / "plaintext.py"
@@ -354,6 +380,21 @@ def _broken_noun_items(
     return items
 
 
+def _leaf_items(name: str, meta: dict[str, Any]) -> list[Item]:
+    """A verb leaf runs one action (CLI.md §8); `check_cli_commands` grades the rest of it."""
+    if len(meta["verbs"]) <= 1:
+        return []
+    finding = (
+        f"noun {name}: a verb leaf, which runs one action, but the lexicon "
+        f"declares {len(meta['verbs'])} verbs"
+    )
+    text = (
+        f"make {name} a noun with verbs by hand, or declare one verb "
+        "(arch-python/CLI.md §8: one action is a verb leaf, more is a noun with verbs)"
+    )
+    return [Item("leaf-verbs", finding, text, None)]
+
+
 def _noun_items(
     root: Path,
     package: str,
@@ -377,6 +418,8 @@ def _noun_items(
             return [Item("kind-undeclared", finding, _kind_text(name, owed), None)]
         text = f"build noun {name} with verbs {', '.join(sorted(meta['verbs']))}"
         return [Item("build-noun", finding, text, _create(root, name))]
+    if state == "leaf":
+        return _leaf_items(name, meta)
     if state == "breaks":
         return _broken_noun_items(root, package, n, breaks, wanted)
     items: list[Item] = []
@@ -479,7 +522,9 @@ def plan(
     state = package_state(root, package)[0]
     # A fresh package is not a difference by itself: building its first noun renders it, and
     # a package whose lexicon declares no noun with verbs owes no cli at all.
-    items = [] if state == "fresh" else _package_items(root, package)
+    items: list[Item] = []
+    if state != "fresh":
+        items = _package_items(root, package) + _copy_items(root, package)
     package_ok = state != "breaks"
     for name, meta in nouns.items():
         if noun is not None and name != noun:
@@ -491,8 +536,7 @@ def plan(
 def _invocation_items(root: Path, noun: str | None, verb: str | None) -> list[Item]:
     """A built `read` or `write` verb whose lexicon node declares no command line to run.
 
-    Judgment, never a mechanical change: which values select a path through the code is a
-    fact the parser cannot state, so what the item offers is a skeleton to prune.
+    Judgment, never a mechanical change: the item offers a skeleton to prune.
     """
     return [
         Item(
@@ -563,11 +607,7 @@ def upgrade(
 def _remaining(
     items: list[Item], attempted: dict[str, tuple[str, ...]]
 ) -> list[dict[str, str]]:
-    """What is left, with a mechanical change that ran and is still due marked refused.
-
-    Left marked `upgrade`, such an entry would tell the skill's loop that the script will
-    do it, and the loop would wait on work nothing is going to do.
-    """
+    """What is left, with a mechanical change that ran and is still due marked refused."""
     out: list[dict[str, str]] = []
     for item in items:
         if item.change not in attempted:

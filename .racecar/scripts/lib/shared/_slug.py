@@ -1,35 +1,14 @@
 """Where a repo's llm-summary brief lives — resolved from what the repo STATES.
 
-`llm-summary/SPEC.md` §"Location" puts the bundle at `docs/summary/$REPO.md`. The
-directory basename is not something the repo states: it is a property of the checkout,
-and two ordinary situations move it while the repository is unchanged.
+`llm-summary/SPEC.md` §"Location" puts the bundle at `docs/summary/$REPO.md`. The directory
+basename is a property of the checkout and moves under a git worktree or a clone under
+another name, so the slug is resolved against candidates, in order, and the first one that
+exists wins:
 
-  - A **git worktree**. `git worktree add .claude/worktrees/issue-23` produces a
-    checkout of the same repo in a directory named after the branch, and every
-    brief-aware checker then looks for `docs/summary/ISSUE-23.md`. That alone would
-    make `racecar-issue`'s own SOP-BUILD pass unreachable: the skill mandates a
-    worktree and requires `make check-full` green, and `check_brief` is the last
-    step of `make docs`.
-  - A **clone under another name** — `git clone … racecar-fork`, a vendored copy, a
-    CI checkout at `/src`.
+  1. the directory basename;
+  2. `[project].name`, which travels with the repository.
 
-So the slug is resolved against candidates, in order, and the FIRST ONE THAT EXISTS
-wins:
-
-  1. the directory basename — first, so no repo that resolves by it resolves
-     differently;
-  2. `[project].name` — the one home for what the package is called, which travels
-     with the repository rather than with the checkout.
-
-Order by existence rather than by preference because the two disagree legitimately: a
-repo directory named `foo-standards` publishing a package named `foo` has its brief at
-whichever of the two it wrote, and racecar does not get to rename an adopter's file by
-changing its mind about derivation. Where neither exists there is nothing to read, and
-the caller reports both candidates so the fix is one `mv` rather than a guess.
-
-Shared, so the rule has one home: `check_brief.py` (the gate) and
-`check_description.py` (which reads the brief as a prose site) both resolve through
-this, and a third reader would too.
+Where neither exists the caller reports both candidates.
 """
 
 from __future__ import annotations

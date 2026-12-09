@@ -1,13 +1,12 @@
 """Derive the perimeter from the delivered checkers, and place what the tree lacks.
 
-The node SET is not a judgement. A declaration exists because a checker reads it, so
-the set is a property of the code and belongs to the AST — the hand-written half of a
-node is which principle it serves, its class, and its reasoning, none of which the
-code knows.
+The node set is derived from the code: a declaration exists because a checker reads it.
+The hand-written half of a node is which principle it serves, its class, and its
+reasoning.
 
 Access chains are walked, not just leaf names: `data["tool"]["racecar"]["lexicon"]
-.get("corpora")` yields the site `[tool.racecar.lexicon].corpora`, which is what lets a new
-key be filed under the group that already owns its table.
+.get("corpora")` yields the site `[tool.racecar.lexicon].corpora`, so a new key can be
+filed under the group that already owns its table.
 
     main(data)              report the gap
     main(data, write=True)  create the placeable nodes; list the rest
@@ -98,8 +97,8 @@ INTERNAL = {
     "text",
     "file",
     "line",
-    # A field of racecar's OWN delivery manifest, read by `check_content_blind.py`. A
-    # perimeter key is something an adopter declares; this is racecar talking to itself.
+    # A field of racecar's own delivery manifest, read by `check_content_blind.py`; not
+    # something an adopter declares.
     "source",
 }
 
@@ -107,10 +106,7 @@ INTERNAL = {
 def chain(node: ast.AST) -> list[str]:
     """The literal access path leading here, outermost first.
 
-    Both spellings appear in the delivered set and they mean the same thing:
-    `d["tool"]["racecar"]["lexicon"]` and `d.get("tool", {}).get("racecar", {})
-    .get("lexicon", {})`. Walking only the first returns every derived site as a bare
-    key, which makes every node unplaceable.
+    Both spellings are walked: `d["tool"]["racecar"]` and `d.get("tool", {}).get(...)`.
     """
     out: list[str] = []
     cur = node
@@ -134,14 +130,10 @@ def chain(node: ast.AST) -> list[str]:
 
 def derive() -> dict[str, dict[str, Any]]:
     """key -> {scripts, sites}. Read fresh from the delivered set, never cached."""
-    # Each manifest line is a JSON object; `source` is the file in this repo. Reading
-    # the field by name keeps a second column from making this select nothing; `.get`
-    # is what keeps a field added later from raising here.
+    # Each manifest line is a JSON object; `source` is the file in this repo.
     source = ROOT / "scripts/racecar-manifest.jsonl"
     if not source.is_file():
-        # racecar's own delivery manifest, which only a racecar checkout holds: the
-        # derived side is racecar's checkers, whatever `data` is. In an adopter it is not
-        # there, and reading it anyway would be a traceback.
+        # racecar's own delivery manifest, which only a racecar checkout holds.
         raise FileNotFoundError(
             f"{source} is not here: this reads racecar's own delivered checkers, which "
             "only a racecar checkout holds"
@@ -150,10 +142,7 @@ def derive() -> dict[str, dict[str, Any]]:
     sources = [str(json.loads(l).get("source", "")) for l in manifest if l.strip()]
     named = [s for s in sources if s.endswith(".py")]
     files = [ROOT / s for s in named if (ROOT / s).is_file()]
-    # A FLOOR, because this tool reports absence and so cannot detect its own. Reading
-    # zero checkers derives zero keys, prints "0 absent", and exits 0 — indistinguishable
-    # from a tree that declares everything. Refusing beats reporting a clean tree nobody
-    # looked at.
+    # A floor: reading zero checkers would report "0 absent" and exit 0, so it is refused.
     if len(files) < len(named):
         missing = [s for s in named if not (ROOT / s).is_file()]
         raise SystemExit(
@@ -206,12 +195,8 @@ def derive() -> dict[str, dict[str, Any]]:
 def run(data: Path | None = None, *, write: bool = False) -> dict[str, Any]:
     """The derived perimeter against what `data` declares: every key the tree lacks, placed.
 
-    `data` threads only the declared side — `nodes = load(data)`.
-    `derive()` stays racecar's own unconditionally: it AST-parses RACECAR's OWN
-    delivered checker scripts for what they read, which is a property of
-    racecar's tooling, not of `data`. "Does `data` declare what racecar's
-    checkers read" is a real, if unusual, question for a foreign `data`; "what
-    does `data`'s own tooling read" is not one this verb answers.
+    `data` sets only the declared side; `derive()` always reads racecar's own delivered
+    checkers.
 
     The record: `placeable`, `{key, group, scripts}` for each key a group's table already
     owns; `unplaced`, `{key, sites, scripts}` for each that needs a principle; and `wrote`,
@@ -228,8 +213,7 @@ def run(data: Path | None = None, *, write: bool = False) -> dict[str, Any]:
     }
     groups = {nid: n for nid, n in nodes.items() if n["kind"] == "group"}
 
-    # Split by whether a group was found, so the invariant is in the type: a placeable key
-    # ALWAYS carries the group id it goes under, which is what the --write pass indexes on.
+    # A placeable key always carries the group id it goes under; --write indexes on it.
     placeable: dict[str, tuple[dict[str, Any], str]] = {}
     unplaced: dict[str, dict[str, Any]] = {}
     for k, info in sorted(derive().items()):

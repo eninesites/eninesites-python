@@ -1,56 +1,42 @@
 #!/usr/bin/env python3
 """Advisory surfaces detector (arch-python/SURFACES.md §7).
 
-SURFACES.md doctrine: one library exposed through N thin surfaces (`lib -> api ->
-{cli, mcp, web/django}`). Orchestration policy (resolve inputs, seed credentials,
-default, dispatch) has ONE home: `api`. Surfaces translate transport input, call
-`api`, render output. The surface->worker rule is a NAMED CONVENTION with an advisory
-detector, NOT a wall: gate genuine defects (the import-linter `layers` contract),
-surface choices (this script). See SURFACES.md §3-§5.
+One library is exposed through thin surfaces (`lib -> api -> {cli, mcp, web/django}`).
+Orchestration policy (resolve inputs, seed credentials, default, dispatch) lives in `api`;
+surfaces translate transport input, call `api`, and render output (SURFACES.md §3-§5).
 
-This script is the surface, not the gate. It is ADVISORY: exit 0 by default,
-`--strict` to exit 1 on any Finding. It is **surface-rooted** and identifies roles by
-**name or mapping only** -- there is no structural guessing.
+This script is advisory: exit 0 by default, `--strict` to exit 1 on any Finding. It is
+surface-rooted and identifies roles by name or mapping only.
 
   1. Surfaces are the only analysis anchors (SURFACES.md §7):
        - `cli`     a package's `__main__.py`.
        - `mcp`     a module `mcp.py` OR an `mcp/` package.
        - `django`  the presence of `server/manage.py` (the whole server is one surface).
-     A package with NO surface is a **library** and is not analyzed at all -- silent.
-     "No surface, nothing to check" is the load-bearing tolerance gate.
+     A package with no surface is a library and is not analyzed.
 
-     Discovery is further tolerant (the `__main__`-depth test, `_main_imports_deeper`):
-     a package whose only surface is a `__main__` that never imports deeper than its
-     own directory -- a dispatcher composing same-dir siblings and sibling/parent
-     packages, the `data/` + `sources/` ingestion shape -- names no role and is not a
-     classifiable vertical, so it is skipped (silent). A `sources/<protocol>` adapter
-     has no `__main__` at all and is likewise silent. A new shape under `src/<pkg>/`
-     is not a defect.
+     A package whose only surface is a `__main__` that never imports deeper than its own
+     directory (`_main_imports_deeper`) is a dispatcher, not a vertical, and is skipped. A
+     `sources/<protocol>` adapter has no `__main__` and is likewise skipped.
 
-  2. Role identification -- NAME OR MAPPING ONLY (SURFACES.md §5):
+  2. Role identification, by name or mapping only (SURFACES.md §5):
        - `api` = a module `api.py` OR a package `api/`; OR the module named in
          `[tool.racecar.roles]`.
        - `lib` = a module `lib.py` OR a package `lib/`; OR mapped.
-     No reachability, no cut-vertex, no sink inference. The name is the declaration
-     (the Django autodiscovery model); the manifest renames it. Ambiguity is resolved
-     by the owner adding one manifest line, never by a model (LLM-last; DRIFT.md).
+     Nothing is inferred from the import graph. An ambiguity is resolved by one manifest line.
 
   3. Findings (advisory):
        - `api-without-lib`: a unit with a surface whose `api` is named/mapped but has
-         no `lib` (named/mapped) and fronts no delivered script. An api whose work is a
-         script under `.racecar/scripts/` fronts that script (SURFACES.md §3): the api's
-         own source names it, as a filename (`docs_orchestrate.py`) or a package path
-         (`lib.lexicon`), and the name resolves there. Otherwise the api fronts nothing --
-         add a lib or declare it.
+         no `lib` (named/mapped) and fronts no delivered script. An api fronts a script
+         under `.racecar/scripts/` when its own source names it, as a filename
+         (`docs_orchestrate.py`) or a package path (`lib.lexicon`), and the name resolves
+         there (SURFACES.md §3).
        - `restated-orchestration`: an api-call window appearing across two or more
-         surfaces of the same unit -- one policy with two homes, move it into `api`.
-     A unit with a surface but NO `api` is SILENT: the api is the anchor; with none
-     named/mapped there is nothing to verify, and the detector does not nag.
+         surfaces of the same unit; move it into `api`.
+     A unit with a surface but no `api` is silent.
 
 Pure stdlib (tomllib + ast). Shape comes from check_packaging.detect_shape. The library's
 verticals are walked inside its one package, `package_dir` (lib/shared/_root.py); with no
-package there is no library to grade, and the reason says so in the owner's wording
-(`not_present`). The library pyproject is found by shape detection.
+package there is nothing to check, and the reason says so (`not_present`).
 
 Usage (invoked by `make arch`):
     python scripts/check_surface_orchestration.py [--root <dir>] [--threshold N] [--strict]
@@ -76,8 +62,7 @@ from lib.shared._constants import DELIVERY_DIR
 from lib.shared._root import not_present, package_dir
 
 # Minimum length of a repeated api-call sequence to flag as restated orchestration.
-# A single shared call is legitimate (each surface calls its api entry once); two or
-# more api calls in the same order across surfaces is the restatement signal.
+# One shared call is normal; two or more in the same order across surfaces is a restatement.
 DEFAULT_THRESHOLD = 2
 
 # Canonical per-vertical role names (SURFACES.md §2). `lib`/`api` are the worker pair;
@@ -155,7 +140,7 @@ def _subpackages(directory: Path) -> set[str]:
 
 
 def _dir_files_and_subpackages(directory: Path) -> tuple[dict[str, Path], set[str]]:
-    """`(files, subpackages)` from ONE `iterdir()` pass rather than two."""
+    """`(files, subpackages)` from one `iterdir()` pass."""
     files: dict[str, Path] = {}
     subpkgs: set[str] = set()
     for p in sorted(directory.iterdir()):
@@ -173,18 +158,15 @@ def _has_role(name: str, files: dict[str, Path], subpkgs: set[str]) -> bool:
 
 
 def _discover_verticals(packages: list[Path]) -> list[Vertical]:
-    """A unit is a package that OWNS a surface (SURFACES.md §7).
+    """A unit is a package that owns a surface (SURFACES.md §7).
 
-    Surfaces are the only anchors, detected by name: `cli` = `__main__.py`; `mcp` =
-    `mcp.py` or an `mcp/` package. A package with no surface is a library and is not
-    discovered -- silent. Roles are recognized by canonical name (module or package
-    form); the manifest (Tier 2, `_identify`) can rename them. Nothing is inferred.
+    Surfaces are detected by name: `cli` = `__main__.py`; `mcp` = `mcp.py` or an `mcp/`
+    package. A package with no surface is a library and is not discovered. Roles are
+    recognized by canonical name (module or package form); the manifest (`_identify`) can
+    rename them.
 
-    Tolerant (the `__main__`-depth test): a package whose only surface is a `__main__`
-    that names no role and never imports deeper than its own directory (composing
-    same-dir siblings and sibling/parent packages -- the `data/` + `sources/` ingestion
-    shape) is a dispatcher, not a `lib -> api -> surface` vertical, and is skipped. A
-    source adapter has no `__main__` at all and is likewise not a vertical.
+    A package whose only surface is a `__main__` that names no role and never imports deeper
+    than its own directory is a dispatcher, not a vertical, and is skipped.
     """
     verticals: list[Vertical] = []
     seen: set[Path] = set()
@@ -208,11 +190,8 @@ def _discover_verticals(packages: list[Path]) -> list[Vertical]:
             api = CANON_API if _has_role(CANON_API, files, subpkgs) else None
             lib = CANON_LIB if _has_role(CANON_LIB, files, subpkgs) else None
 
-            # Tolerant discovery -- the __main__-depth test. A package whose only surface
-            # is a __main__, that names no api or lib and never descends into a deeper
-            # in-package layer, is a dispatch/composition surface (the data/ + sources/
-            # ingestion shape), not a vertical. A genuine vertical's __main__ caps an
-            # in-package stack it reaches deeper into, or the package names a role.
+            # The __main__-depth test: a package whose only surface is a __main__ that names
+            # no role and never descends into a deeper in-package layer is a dispatcher.
             if (
                 set(surfaces) <= {CANON_MAIN}
                 and api is None
@@ -241,27 +220,25 @@ def _discover_verticals(packages: list[Path]) -> list[Vertical]:
     return verticals
 
 
-def _django_vertical(root: Path, shape: Shape) -> Vertical | None:
-    """The single django surface: the `manage.py` the shape locates (SURFACES.md §7).
+def _django_verticals(root: Path, shape: Shape) -> list[Vertical]:
+    """One django surface per Django project the shape locates (SURFACES.md §7).
 
-    That is `server/manage.py`, or a root `manage.py` for the flat `django` shape, so the
-    vertical is named for the directory holding it: `server`, or `.`. The whole server is
-    ONE surface, not a bag of per-app verticals. It carries no modules and, absent a
-    `[tool.racecar.roles]` mapping that names an `api`, it stays silent (a surface with no
-    api anchor -- nothing to verify).
+    Each top-level folder holding a `manage.py` is a vertical named for that folder, or `.`
+    for a root `manage.py` (the flat `django` shape). Each project is one surface. It carries
+    no modules and stays silent unless `[tool.racecar.roles]` names an `api`.
     """
-    if shape.manage_py is None:
-        return None
-    home = shape.manage_py.parent.relative_to(root).as_posix()
-    return Vertical(name=home, prefix=home, modules={}, surfaces=[CANON_DJANGO])
+    return [
+        Vertical(name=home, prefix=home, modules={}, surfaces=[CANON_DJANGO])
+        for home in (
+            folder.relative_to(root).as_posix() for folder in shape.django_dirs
+        )
+    ]
 
 
 def _import_reaches_subpackage(node: ast.AST, prefix: str, subpkgs: set[str]) -> bool:
     """True if a single import ``node`` reaches a subpackage in ``subpkgs``.
 
-    Separate from _main_imports_deeper so that function stays under the return-count
-    cap; the branches are relative and absolute ImportFrom, and plain Import. Relative
-    and absolute forms are mutually exclusive per node, so the order of the early
+    Relative and absolute forms are mutually exclusive per node, so the order of the early
     returns does not matter.
     """
     if isinstance(node, ast.ImportFrom):
@@ -286,15 +263,11 @@ def _import_reaches_subpackage(node: ast.AST, prefix: str, subpkgs: set[str]) ->
 
 
 def _main_imports_deeper(directory: Path, prefix: str) -> bool:
-    """True if ``directory/__main__.py`` imports a module nested BELOW ``directory`` (a
-    subpackage / deeper module).
+    """True if ``directory/__main__.py`` imports a module nested below ``directory``.
 
-    The discriminator between a vertical and a dispatcher. A source adapter
-    (``sources/<protocol>/``) has no ``__main__`` at all (a pure library, invoked by the
-    ``data`` parent) -> False. A ``data`` dispatcher's ``__main__`` reaches only same-dir
-    command modules and sibling/parent packages, never deeper -> False. Only a genuine
-    vertical's ``__main__`` caps an in-package stack by importing its own subpackage ->
-    True.
+    This separates a vertical from a dispatcher: only a vertical's ``__main__`` imports its
+    own subpackage. A source adapter has no ``__main__``, and a ``data`` dispatcher reaches
+    only same-dir modules and sibling/parent packages, so both return False.
     """
     main_py = directory / "__main__.py"
     if not main_py.is_file():
@@ -378,12 +351,10 @@ def _delivered(root: Path, name: str) -> bool:
 def _delivered_references(v: Vertical, root: Path) -> tuple[list[str], list[str]]:
     """(resolved, unresolved script names) among the strings an api's source carries.
 
-    Every non-docstring constant is read, not only a literal at a dispatch call, because
-    an api may pass its scripts through a table and a variable (`arch` does); and a
-    call-site rule would put racecar's own loader name inside a delivered checker. The
-    cost: a string naming a delivered script without dispatching to it stands the finding
-    down, a missed advisory on a detector that never gates. Unresolved package paths are
-    not reported back, since any dotted string (`os.path`) has that shape.
+    Every non-docstring constant is read, not only a literal at a dispatch call, because an
+    api may pass its scripts through a table (`arch` does). A string naming a delivered
+    script without dispatching to it therefore clears the finding. Unresolved package paths
+    are not returned, since any dotted string (`os.path`) has that shape.
     """
     resolved: set[str] = set()
     unresolved: set[str] = set()
@@ -405,14 +376,8 @@ def _identify(
 ) -> list[Finding]:
     """Apply any manifest mapping over the name-detected roles; return Findings.
 
-    Roles are already set from canonical names during discovery. The manifest (Tier 2)
-    is authority when present: it can rename `lib`/`api` and re-declare `surfaces`.
-    There is no Tier 3 -- nothing is inferred from the import graph.
-
-    The two-tier model is convention over configuration (Rails, D.H. Hansson, ~2005):
-    a role defaults to whatever the canonical filename already says, and explicit
-    manifest configuration is reserved for the exception -- a naming convention that
-    doesn't hold -- rather than required everywhere.
+    Roles are already set from canonical names during discovery. The manifest, when present,
+    can rename `lib`/`api` and re-declare `surfaces`. Nothing is inferred from the import graph.
     """
     entry = manifest_by_prefix.get(v.prefix) or manifest_by_prefix.get(v.name)
     if entry:
@@ -430,8 +395,7 @@ def _identify(
             v.surfaces = surfaces
 
     if v.api is None:
-        # A surface with no api named or mapped: the api is the anchor, and with none
-        # there is nothing to verify. Silent -- do not nag (SURFACES.md §7).
+        # A surface with no api named or mapped: nothing to verify (SURFACES.md §7).
         return []
     if v.lib is None:
         resolved, unresolved = _delivered_references(v, root)
@@ -530,12 +494,9 @@ def _own_calls(stmt: ast.stmt, aliases: set[str]) -> list[str]:
 def _api_sequences(tree: ast.AST, aliases: set[str]) -> list[list[str]]:
     """One api-call sequence per statement list, each in source order.
 
-    An orchestration is calls in one straight-line run of code, so a sequence is the calls
-    one statement list's own statements make: a function body, an `if` body or its
-    `else`, a loop, `with`, `try`, handler or `finally` body. One list per MODULE, built
-    breadth first, would join calls that can never run in one invocation (one per `if`
-    branch, one per MCP tool function) and order them by nesting depth, so a thin cli
-    and a thin MCP face would read as the same orchestration.
+    A sequence is the calls one statement list's own statements make: a function body, an
+    `if` body or its `else`, a loop, `with`, `try`, handler or `finally` body. Calls in
+    different branches never run in one invocation, so they are never joined.
     """
     sequences: list[list[str]] = []
     for node in ast.walk(tree):
@@ -555,10 +516,8 @@ def _windows(seq: list[str], size: int) -> set[tuple[str, ...]]:
 def _restated(verticals: list[Vertical], threshold: int) -> list[Finding]:
     """Flag api-call windows that appear across two or more surfaces of a vertical.
 
-    The detection itself is k-gram / w-shingling: reduce each surface's call sequence to
-    its set of fixed-size sliding windows (`_windows`) and flag any window shared by two
-    or more surfaces -- the same technique behind near-duplicate/plagiarism detection
-    (Broder's w-shingling), applied to api-call sequences instead of text.
+    Each surface's call sequence is reduced to its set of fixed-size sliding windows
+    (`_windows`, w-shingling); a window shared by two or more surfaces is flagged.
     """
     out: list[Finding] = []
     for v in verticals:
@@ -606,31 +565,23 @@ def _restated(verticals: list[Vertical], threshold: int) -> list[Finding]:
 def _survey(root: Path) -> tuple[list[Vertical], dict[str, dict[str, Any]], str | None]:
     """Find the verticals to analyse and the manifest that renames their roles.
 
-    The third value is a reason to stop, or `None` to carry on. Both callers below
-    need the same two collections, so the discovery runs once and they share it.
+    The third value is a reason to stop, or `None` to carry on.
     """
     shape, _ = detect_shape(root)
     pyproject = _library_pyproject(shape)
     if pyproject is None:
         return [], {}, "pyproject.toml not found; nothing to check"
-    # The library's verticals live in its one package (`package_dir`), never in a walk of
-    # `src/` or the repo root: with no package there is no library to grade. The Django
-    # vertical is found apart, where `server_root` says Django lives.
+    # The library's verticals live in its one package (`package_dir`); the Django verticals
+    # are found where `django_roots` says Django lives.
     package = package_dir(root)
     verticals = _discover_verticals([package] if package is not None else [])
-    django = _django_vertical(root, shape)
-    if django is not None:
-        verticals.append(django)
+    verticals += _django_verticals(root, shape)
     if not verticals:
         if package is None:
             return [], {}, not_present(root)
         return [], {}, "no surfaces verticals found; nothing to check"
 
-    # Keyed by BOTH spellings, because the lookup below tries both. An entry written
-    # with `prefix =` and no `name` stored under one key alone would never match: no
-    # error, no effect, and the vertical would keep the finding the declaration was
-    # written to answer. `prefix` is the natural spelling to reach for -- it is what
-    # `Vertical` calls the field, and what this dict is named after.
+    # Keyed by both spellings, `prefix` and `name`, because the lookup below tries both.
     manifest_by_prefix: dict[str, dict[str, Any]] = {}
     for entry in _manifest(pyproject):
         for key in (entry.get("name"), entry.get("prefix")):
@@ -656,9 +607,7 @@ def _findings(
 def findings(root: Path, threshold: int = DEFAULT_THRESHOLD) -> list[Finding]:
     """Every advisory finding in `root`. Prints nothing.
 
-    A caller that is not this file's own command line gets the findings this way.
-    An empty list means either a clean tree or nothing to check; the two are the
-    same to a caller, because both are advisory and neither fails a build.
+    An empty list means either a clean tree or nothing to check; `skipped` tells them apart.
     """
     verticals, manifest_by_prefix, skip = _survey(root)
     if skip is not None:
@@ -678,9 +627,8 @@ def skipped(root: Path) -> str | None:
 def render(records: list[Finding]) -> str:
     """The findings report `main` prints, built from `findings`.
 
-    Empty when there is nothing to report, so a caller can tell a clean run from a
-    dirty one without reading the text. The vertical count `main` prints above this
-    is a summary of the run, not part of the report.
+    Empty when there is nothing to report. The vertical count `main` prints is not part
+    of it.
     """
     if not records:
         return ""

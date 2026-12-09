@@ -12,11 +12,9 @@ The readings, because callers want different things:
   `mapping(head)`     the block's text as a mapping; else raises `Invalid`, saying why
   `value(text, key)`  one key's value, read from that key's own lines, or None
 
-`load` swallows a YAML error rather than raising. Real corpora hold files whose `---`
-header is email headers rather than YAML, and one such file must not stop a walk over the
-rest. A caller that has to report a bad block calls `mapping` and reports what it
-raises. `value` parses one key and never the whole block, so a sibling key that is not
-strict YAML (an unquoted colon in a `description:`) cannot erase the key asked for.
+`load` swallows a YAML error, so one file whose `---` header is not YAML does not stop a
+walk; a caller that must report a bad block calls `mapping`. `value` parses one key and never
+the whole block, so a sibling key that is not strict YAML cannot erase the key asked for.
 
 The standard library is enough for `split` and `block`; `load` imports PyYAML when it is
 called, so a stdlib-only script (`bump_version.py`, which runs with no venv) can import

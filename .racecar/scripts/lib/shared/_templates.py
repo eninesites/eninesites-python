@@ -51,8 +51,7 @@ def render_tree(
     for src in sorted(template_dir.rglob("*")):
         if not src.is_file():
             continue
-        # Skip OS / build junk that is not part of the template (a stray .DS_Store or a
-        # __pycache__ entry would otherwise crash read_text() and break all generation).
+        # Skip OS and build junk (.DS_Store, __pycache__), which read_text() cannot read.
         if src.name == ".DS_Store" or "__pycache__" in src.parts:
             continue
         if src.relative_to(template_dir).as_posix() in skip:
@@ -71,20 +70,16 @@ def render_tree(
 def format_python(dest: Path, paths: list[Path]) -> list[str]:
     """Run a repo's own formatters over Python rendered into it: isort, then black.
 
-    A placeholder changes line lengths and import order with the name substituted into it,
-    so no template text is formatter-clean for every package and noun name. Formatting with
-    the config the repo itself grades with is what lets a render pass that repo's own
-    `make check`. Returns the formatters that are not installed and so did not run; the
-    caller says so.
+    A placeholder changes line lengths and import order, so no template text is
+    formatter-clean for every name. Returns the formatters that are not installed and so did
+    not run; the caller says so.
     """
     files = [str(path) for path in paths if path.suffix == ".py"]
     skipped: list[str] = []
     if not files:
         return skipped
     config = str(dest / "pyproject.toml")
-    # The repo's own venv holds its isort and black. A delivered script runs under whatever
-    # `python3` started it, and run there a render would skip formatting, so the files it
-    # wrote would fail the repo's own `fmt-check` until `make fmt`.
+    # The repo's own venv holds its isort and black, not the `python3` running this script.
     python = repo_python(dest)
     for tool, args in (
         ("isort", ["--settings-path", config]),

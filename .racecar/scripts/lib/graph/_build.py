@@ -1,37 +1,17 @@
 """Build a graph from a body of source material.
 
-`check`/`graph`/`perimeter` (this package's other three verbs) all read a tree that
-already exists — racecar's own `architecture/` corpus, no `--data`. This module is the
-verb that builds one, so the build has a place for a gate.
+`build()` restructures whatever is at `--data` into the shape `GRAPH.md` describes.
+A markdown source is read directly; anything else becomes a `document`-kind residue
+node: the original preserved verbatim under `files/`, and a stub rendering recording
+that no converter exists for its format. Format converters are not built here.
 
-**Scope — the mechanical half only, not the converters.** Docx/pptx/pdf/xlsx-to-markdown
-conversion and e-signature audit-trail extraction need new parsing dependencies in a
-standards repo, a separate owner-authorized decision, and are deliberately NOT built
-here. `build()` restructures
-whatever is at `--data` into the shape `GRAPH.md` describes and classifies what it can
-WITHOUT a converter: a markdown source already carries its own content, so it is read
-directly; anything else becomes a `document`-kind residue node — the original preserved
-verbatim under `files/`, a stub rendering recording that no converter exists for its
-format. That residue is not a defect to hide. Per `GRAPH.md` §Coverage: "the residue is
-the point" — an honest 80% unmapped fraction for a pile of raw PDFs is exactly what
-`unmapped_fraction` exists to say out loud, and it is what tells an operator converters
-are the next real gap rather than something this verb quietly worked around.
+Classification reuses `racecar.graph.ontology`'s `check()`/`derive()`: markdown sources
+with frontmatter are scored against the ontology; everything else is unclassified and
+stamped kind `document`.
 
-**Classification, absent a converter.** `racecar.graph.ontology`'s `check()`/`derive()`
-read markdown frontmatter — `sample()` walks `.md` files under a corpus and
-scores their declared or inferred `kind` against an ontology. `build()` reuses that
-verb rather than re-deriving it: sources that are already markdown with frontmatter get
-scored for real; everything else has no frontmatter to score, so it is honestly
-unclassified rather than guessed at. Per `GRAPH.md` §Vocabulary, "a source is a node of
-kind `document`" — that is the one true thing `build()` can say about a raw source
-without reading its content, and it is what an unclassified node is stamped with.
-
-**Ambiguity goes to a human.** Two sources that would file to the same
-`<category>/<document>/` path — same slugged stem, same classification — are a naming
-collision, not a coin flip: the second is suffixed to avoid clobbering the first, and
-both are named in `BuildResult.collisions` for a person to resolve, the same policy
-`GRAPH.md` states for filename collisions: recorded and reported rather than
-auto-resolved.
+Two sources that would file to the same `<category>/<document>/` path are a collision:
+the second is suffixed, and both are named in `BuildResult.collisions` for a person to
+resolve.
 
 Part of `lib.graph`; `scripts/graph.py` parses the command line and calls `main`. `run` is
 the build and returns its `BuildResult`; `renderer.text` is how that record reads.
@@ -60,10 +40,8 @@ from lib.ontology import _kinds
 from lib.shared import _frontmatter
 from lib.shared._as_json import run_json
 
-# Never named from the source's own filename (`GRAPH.md` §Naming: "filenames lie").
-# Absent a converter there is nothing else to name a raw source FROM, so the slugged
-# stem is used and every such node is stamped `status: unknown` — the honest signal
-# that this name is provisional, not a claim that it is correct.
+# Never named from the source's own filename (`GRAPH.md` §Naming). Absent a converter the
+# slugged stem is used and the node is stamped `status: unknown`.
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _UNCATEGORIZED = "uncategorized"
 _DOCUMENT_KIND = "document"
@@ -78,11 +56,7 @@ def _slug(stem: str) -> str:
 
 @dataclasses.dataclass(frozen=True)
 class Collision:
-    """Two sources that would file to one `<category>/<document>/` path.
-
-    Reported, never silently resolved by overwrite — `GRAPH.md` §Disciplines states
-    this exact policy for filename collisions on a real corpus.
-    """
+    """Two sources that would file to one `<category>/<document>/` path; never overwritten."""
 
     path: str  # the "<category>/<document>" slug both sources produced
     sources: tuple[Path, ...]
@@ -90,13 +64,10 @@ class Collision:
 
 @dataclasses.dataclass(frozen=True)
 class BuildResult:
-    """What `build()` did, and how completely — coverage is a first-class output.
+    """What `build()` did, and how completely.
 
-    `sources_in` and `sources_indexed` are the reconciliation `GRAPH.md` §Disciplines
-    requires: a tool that silently indexes less than it found must not read like one
-    that had less to find, so the two counts are always both reported and always equal
-    on success — a source `build()` cannot write a node for is a hard failure, not a
-    silent drop.
+    `sources_in` and `sources_indexed` are always both reported and equal on success; a
+    source `build()` cannot write a node for is a hard failure.
     """
 
     root: Path
@@ -110,26 +81,14 @@ class BuildResult:
 
 
 def _walk_sources(data: Path) -> list[Path]:
-    """Every regular file under `data`, recursively, sorted.
-
-    `rglob`, never a shallow `glob` — a shallow glob silently misses files inside an
-    archive subfolder and reports success.
-    Sorted so the same corpus indexes in the same order twice.
-    """
+    """Every regular file under `data`, recursively (`rglob`), sorted."""
     return sorted(
         p for p in data.rglob("*") if p.is_file() and p.name != _ONTOLOGY_FILENAME
     )
 
 
 def _ontology_version(path: Path | None) -> str:
-    """A stable version tag for the pinned ontology, never invented.
-
-    `ONTOLOGY.md` §Where an ontology lives: "the version of an ontology is its commit"
-    once the ontology is its own tracked file — resolving that needs a repo to walk,
-    which a corpus's `--data` is not guaranteed to be. A short content hash is the
-    honest fallback: it changes exactly when the ontology does, and it never claims a
-    git history that may not exist.
-    """
+    """A stable version tag for the pinned ontology: a short content hash of it."""
     if path is None or not path.is_file():
         return "unversioned"
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -139,12 +98,10 @@ def _ontology_version(path: Path | None) -> str:
 def _classify(
     source: Path, ontology: dict[str, Any] | None
 ) -> tuple[str | None, dict[str, Any], str]:
-    """(kind or None, frontmatter, body) for one source, without inventing either.
+    """(kind or None, frontmatter, body) for one source.
 
-    Only a markdown source can be classified at all — it is the only format `build()`
-    reads without a converter. `kind` is `None` when the source is not markdown, has no
-    frontmatter, or its declared kind is not one the ontology names; the caller stamps
-    those as the honest `document` residue kind rather than a guess.
+    `kind` is `None` when the source is not markdown, has no frontmatter, or its declared
+    kind is not one the ontology names.
     """
     if source.suffix.lower() != ".md":
         return None, {}, ""
@@ -153,10 +110,8 @@ def _classify(
     )
     if not frontmatter or not ontology:
         return None, frontmatter, body
-    # The frontmatter field naming a source's kind: the ontology's own declared
-    # override, or `kind` absent one — the same default `lib.ontology._kinds` reads,
-    # duplicated here as a two-line literal rather than reaching into that module's
-    # private helper for it.
+    # The frontmatter field naming a source's kind: the ontology's declared override, or
+    # `kind` (the same default `lib.ontology._kinds` reads).
     discriminator = str(ontology.get("discriminator") or "kind")
     raw_kind = frontmatter.get(discriminator)
     kinds = ontology.get("kinds") or {}
@@ -168,9 +123,8 @@ def _classify(
 def _backup(dest: Path) -> Path | None:
     """A durable backup of `dest`'s current content, taken before any write below.
 
-    Beside `dest`, on the same filesystem as the tree it protects — NOT under a system
-    temp directory: a backup in an ephemeral `/tmp` is gone with the next reboot
-    (`GRAPH.md` §Disciplines). `None` when there is nothing yet to protect.
+    Written beside `dest`, not under `/tmp` (`GRAPH.md` §Disciplines). `None` when there
+    is nothing yet to protect.
     """
     if not dest.exists() or not any(p.name != _LOCK_NAME for p in dest.iterdir()):
         return None
@@ -182,12 +136,8 @@ def _backup(dest: Path) -> Path | None:
 
 
 class _ExclusiveLock:
-    """One writer per tree, enforced rather than requested.
-
-    Parallel writers given overlapping scope clobber each other's files (`GRAPH.md`
-    §Disciplines). An `O_CREAT | O_EXCL` lock file makes a second concurrent `build()`
-    against the same `dest` refuse immediately instead of racing.
-    """
+    """One writer per tree: an `O_CREAT | O_EXCL` lock file makes a second concurrent
+    `build()` against the same `dest` refuse immediately."""
 
     def __init__(self, dest: Path) -> None:
         self._path = dest / _LOCK_NAME
@@ -220,10 +170,7 @@ class _Ontology:
 def _resolve_ontology(data: Path, meta: Path | None) -> _Ontology:
     """The ontology to pin: at `meta` if given, else `data`'s own declared/derived one.
 
-    When none is named, racecar-ontology is called. A `derive()` proposal is
-    descriptive only — it names the ontology `check()` could not fit, it is never
-    itself adopted as the pin (adopting a schema is the corpus owner's keystroke,
-    same terminus `_kinds.derive` already stops at).
+    A `derive()` proposal is reported, never adopted as the pin.
     """
     path: Path | None
     if meta and meta.is_file():
@@ -247,7 +194,7 @@ def _resolve_ontology(data: Path, meta: Path | None) -> _Ontology:
 
 def _rendering_body(name: str, source: Path, kind: str | None, body: str) -> str:
     """The rendering's content: the source's own body when classified, else an
-    explicit residue note — never invented content for a format with no converter."""
+    explicit residue note for a format with no converter."""
     if kind:
         return body or f"# {name}\n"
     return (
@@ -270,8 +217,7 @@ def _write_node(
 ) -> dict[str, Any]:
     """Write one source's node (files/ copy + dated rendering); return its manifest row.
 
-    Category directories and their `README.md` are created on first use, not
-    pre-declared — a corpus's category set is only known by walking it.
+    Category directories and their `README.md` are created on first use.
     """
     kind, _frontmatter, body = _classify(source, ontology)
     category = kind or _UNCATEGORIZED

@@ -3,8 +3,7 @@
 `scripts/ontology.py` is one command line over this and `racecar.graph.ontology` is another,
 so a caller imports what it needs instead of loading a script by path to reach a function.
 
-Delivered WHOLE into an adopter's `.racecar/scripts/lib/ontology/`, the same way
-`lib.lexicon` is: a package survives delivery exactly as a single file does.
+Delivered whole into an adopter's `.racecar/scripts/lib/ontology/`, like `lib.lexicon`.
 
 One verb, one module, each with a `main` that `scripts/ontology.py` dispatches to:
 

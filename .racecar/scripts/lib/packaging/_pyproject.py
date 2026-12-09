@@ -18,21 +18,16 @@ from ..shared._constants import (
     FORBIDDEN_TOOL_KEYS,
     SEMVER_RE,
 )
-from ..shared._root import package_dir, server_root
+from ..shared._root import django_roots, package_dir
 from ._common import _dist_name, _is_type_stub, _rel_for_audit, _toml_load
 from ._findings import Finding
 
 
-# A single deterministic audit whose linear top-to-bottom shape reads clearest unfactored.
 def check_dev_pins(dev: list[Any], label: str) -> list[Finding]:
-    """A Finding for each canon dev tool racecar PINS that the repo carries unpinned or
-    at another version.
-
-    racecar lints the files it delivers under the pinned version, and another version can
-    report on them what racecar never saw. A Finding, not a Blocker: which version a repo
-    installs is its call (OWNERSHIP.md).
-    """
-    pinned = {_dist_name(t): t for t in CANON_DEV_TOOLS if _dist_name(t) != t}
+    """A Finding for each bounded canon dev tool the repo carries without its bound."""
+    # A tool is pinned when its spec says more than its name; `types-PyYAML` only differs
+    # from its lowercased name in case.
+    pinned = {_dist_name(t): t for t in CANON_DEV_TOOLS if _dist_name(t) != t.lower()}
     out: list[Finding] = []
     for d in dev:
         if not isinstance(d, str) or _dist_name(d) not in pinned:
@@ -44,8 +39,7 @@ def check_dev_pins(dev: list[Any], label: str) -> list[Finding]:
                     "Finding",
                     label,
                     "[dependency-groups].dev",
-                    f"`{d}`: racecar requires `{want}`, the version it lints its "
-                    "delivered files under (PACKAGING.md §6)",
+                    f"`{d}`: racecar requires `{want}`; PACKAGING.md §6 says why",
                 )
             )
     return out
@@ -142,15 +136,12 @@ def check_library_pyproject(  # pylint: disable=too-many-locals,too-many-stateme
             )
         )
     else:
-        # PEP 735 allows {include-group = "..."} entries; treat those as opaque and
-        # match string entries against canon. Compare on distribution name (not the
-        # raw string) so a project may pin a version ("pyyaml>=6.0") without the
-        # pin reading as a different tool than canon's unpinned "pyyaml".
+        # {include-group = "..."} entries are opaque; strings compare on distribution name,
+        # so a pinned "pyyaml>=6.0" matches canon's "pyyaml".
         entry_names = {_dist_name(d) for d in dev if isinstance(d, str)}
         canon_set = {_dist_name(t) for t in CANON_DEV_TOOLS}
         missing = canon_set - entry_names
-        # Type-stub packages (pandas-stubs, types-*) are library-specific and permitted
-        # appends to dev (PACKAGING.md §6); they are not "beyond canon".
+        # Type-stub packages (pandas-stubs, types-*) are permitted (PACKAGING.md §6).
         extra = {n for n in entry_names - canon_set if not _is_type_stub(n)}
         if missing:
             findings.append(
@@ -173,12 +164,9 @@ def check_library_pyproject(  # pylint: disable=too-many-locals,too-many-stateme
             )
         findings += check_dev_pins(dev, label)
 
-    # Django shapes must carry djhtml in [dependency-groups].django (PACKAGING.md
-    # §6). Keyed on where Django lives (`server_root`), so non-Django repos are never
-    # flagged, and a root manage.py beside a library is not Django, as `detect_shape`
-    # decides. Entries may be version-pinned ("djhtml>=3.0"), so compare on the
-    # distribution name only.
-    if server_root(root) is not None:
+    # Django shapes must carry djhtml in [dependency-groups].django (PACKAGING.md §6),
+    # keyed on `django_roots` and compared on distribution name.
+    if django_roots(root):
         django_group = groups.get("django")
         django_names = (
             {_dist_name(d) for d in django_group if isinstance(d, str)}
@@ -340,34 +328,16 @@ def check_library_pyproject(  # pylint: disable=too-many-locals,too-many-stateme
 
     findings.extend(check_pylint_plugin_canon(data, label))
 
-    # Only ONE thing under [tool.pylint] is asserted -- the plugin incompatibility
-    # above. The line is not severity, it is what kind of claim a rule makes: the plugin
-    # rule states a FACT about racecar's own lint recipe, while a rule on either key
-    # below would state a PREFERENCE about the owner's linter.
-    #
-    # ignore-paths: not asserted. check_docs, check_doc_graph and check_file_placement
-    # all scan `*.md` only, so a vendored `scripts/check_packaging.py` is not in their
-    # scope. Requiring '^scripts/' would change pylint's scope as a side effect
-    # (ignore-paths filters even explicitly-passed files), silently dropping every
-    # first-party file under scripts/ from lint, and a scripts/README.md belongs inside
-    # the doc gate, not outside it.
-    #
-    # MESSAGES CONTROL.disable: which messages a repo suppresses is the owner's judgement, and
-    # racecar advises rather than overrules (shared/OWNERSHIP.md). See _constants.py.
-    #
-    # Both are pylint's own keys, and what a repo scopes out of its own linter is its call.
+    # Under [tool.pylint] only the plugin incompatibility above is asserted; ignore-paths
+    # and MESSAGES CONTROL.disable are the repo's own.
 
     return findings, data
 
 
-# pylint's own alias: MAIN and MASTER both load plugins. A repo carrying MASTER is
-# exactly the repo most likely to carry a stale plugin list, so reading only MAIN would
-# miss the population the rule is for.
+# pylint's own alias: MAIN and MASTER both load plugins.
 PYLINT_MAIN_SECTIONS = ("MAIN", "MASTER")
 
-# The one plugin racecar knows cannot be loaded globally, and why. Not a list of approved
-# plugins: which plugins a repo loads is its call, and this names the single combination
-# racecar's own recipe makes unworkable.
+# The one plugin that cannot be loaded globally under racecar's lint recipe, and why.
 PARALLEL_HOSTILE_PLUGINS = {
     "pylint_pytest": (
         "cannot survive the canonical `pylint -j 0` library pass in racecar.mk: "
@@ -386,10 +356,7 @@ def check_pylint_plugin_canon(data: dict[str, Any], label: str) -> list[Finding]
     """Flag a globally loaded pylint plugin that racecar's own lint recipe cannot run.
 
     Loaded globally, the plugin meets the canonical lint's `-j 0`, and `make lint` fails
-    with a RecursionError on a file with nothing wrong with it.
-
-    Blocker rather than Finding: the combination does not degrade the gate, it breaks it,
-    and the diagnosis is unreachable from the failure text.
+    with a RecursionError on a correct file. A Blocker.
     """
     pylint_cfg = (data.get("tool", {}) or {}).get("pylint", {}) or {}
     findings: list[Finding] = []

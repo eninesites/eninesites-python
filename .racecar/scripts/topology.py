@@ -1,22 +1,13 @@
 #!/usr/bin/env python3
-"""Gate a corpus's tier shape against the topology it declares (`TOPOLOGY.md`).
+"""Check a corpus's tier shape against the topology it declares (`TOPOLOGY.md`).
 
-One verb, `check`, because one question is being answered: is `--data`'s tier shape
-well-formed against the topology declared at `--meta`? No `identify`/`derive`: inferring a
-consistent tier pattern across a whole hierarchy is a global structural-inference problem, not
-the local field-presence count an ontology's is, so a topology is authored by hand.
+One verb, `check`. A topology is authored by hand, so there is no `identify` or `derive`.
 
     topology check [--data D] [--meta M] [--domain X ...] [--json]
 
-**The implementation is `lib/topology/`.** This file is the command line over it and
-nothing else: a file directly under `scripts/` is something an adopter runs, and everything
-it imports lives below `lib/`. `lib.topology._walk` holds the declaration, the walk and the
-structural grade; `lib.topology._check` is the verb. `racecar.graph.topology` is the other
-route, and it runs this file's `parser` and `main` under its own name.
-
-Delivered to adopters, so it imports no `racecar` package: racecar DELIVERS a topology
-(`docs/rc_lexicon/topology/`, landing at `.racecar/docs/lexicon/topology/`), and a reader has
-to travel with the thing it reads.
+The command line over `lib/topology/`: `_walk` holds the declaration, the walk and the grade;
+`_check` is the verb. `racecar.graph.topology` runs this file's `parser` and `main` under its
+own name. Delivered to adopters, so it imports no `racecar` package.
 
 Complexity: O(N), N = nodes walked (one frontmatter parse each) x C corpora joined
 """
@@ -33,11 +24,7 @@ from lib.topology import _check
 
 
 def parser(prog: str = "topology.py") -> argparse.ArgumentParser:
-    """The command line, for this script and for every route that wraps it.
-
-    One parser, so `python -m racecar.graph.topology` offers exactly these flags with
-    exactly this help: a wrapper that built its own would drift from it one word at a time.
-    """
+    """The command line, for this script and for every route that wraps it."""
     built = _cli.NounParser(
         prog=prog,
         description="racecar topology lib (is the corpus's tier shape well-formed?)",

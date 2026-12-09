@@ -41,9 +41,7 @@ SCRIPTS = Path(__file__).resolve().parents[2]
 #: The cli templates, beside the scripts they serve: racecar's `templates/cli/`,
 #: delivered to an adopter as `.racecar/templates/cli/`.
 TEMPLATE = SCRIPTS.parent / "templates" / "cli"
-#: The error packet's modules, copied into a package's `lib/error/` byte for byte. They live
-#: in `scripts/lib/shared/error/`, delivered to every adopter, not in the cli template: code
-#: every adopter receives lives in `scripts/`, and a template copy would be a second home.
+#: The error packet's modules, copied into a package's `lib/error/` byte for byte.
 ERROR_SOURCE = SCRIPTS / "lib" / "shared" / "error"
 # The vocabulary is param/surface.md's six (SURFACES.md §15); BUILT is what this noun builds.
 # A face in the first and not the second is reported, never refused.
@@ -56,9 +54,7 @@ def _lexicon(root: Path) -> Any:
     """The `lib.lexicon` package delivered beside this one: the one reader and writer of
     declarations.
 
-    `root` is the repo acted on, and the package is never looked up there: the lexicon code
-    that grades a repo is the code delivered with this package, so a repo cannot stand its own
-    copy in for canon's.
+    `root` is the repo acted on; the package is never looked up there.
     """
     del root
     return importlib.import_module("lib.lexicon")
@@ -78,8 +74,7 @@ def offered(root: Path, package: str) -> dict[str, set[str]]:
     """`{noun: verbs}` the cli offers, from the lexicon's CLI audit; the root is `package`.
 
     The audit imports the repo's code. A node it could not import is a refusal, never an
-    empty answer: a node that did not import reports no verbs, and reading that as "not
-    built" would have `create` refuse, or build over, a verb that exists.
+    empty answer.
     """
     lexicon = _lexicon(root)
     try:
@@ -430,6 +425,30 @@ def package_source(rel: str) -> Path:
     return _PACKAGE_SOURCES.get(rel, TEMPLATE / "package" / rel)
 
 
+#: The package files copied in verbatim and never edited (arch-python/CLI.md §1), and the
+#: file each is a copy of.
+VERBATIM: dict[str, Path] = {
+    "lib/cli.py": TEMPLATE / "package" / "lib" / "cli.py",
+    **_PACKAGE_SOURCES,
+}
+
+
+def stale_copies(pkg: Path) -> list[tuple[Path, Path]]:
+    """Each verbatim copy in `pkg` whose code is not its source's, as `(copy, source)`.
+
+    Compared as syntax trees: `create` formats what it writes with the repo's own isort and
+    black, and that is no difference. An absent or unparseable copy is a `Break`, not this.
+    """
+    out = []
+    for rel, source in VERBATIM.items():
+        copy, original = _tree(pkg / rel), _tree(source)
+        if copy is None or original is None:
+            continue
+        if ast.dump(copy) != ast.dump(original):
+            out.append((pkg / rel, source))
+    return out
+
+
 def copy_error_package(pkg: Path) -> list[Path]:
     """Write each `lib/error/` module `pkg` lacks, byte for byte; never overwrite one.
 
@@ -587,7 +606,7 @@ def _parser_breaks(
 def _writes_output(call: ast.Call) -> bool:
     """`print(...)`, or `sys.stdout.write(...)` / `sys.stderr.write(...)`, spelled so.
 
-    Narrow on purpose, and said so: it does not see `from sys import stdout` and
+    It does not see `from sys import stdout` and
     `stdout.write`, `click.echo`, `rich`, a logging handler on stdout, or `os.write(1, ...)`.
     No `writes-output` finding means none of these three spellings, not that the noun
     writes nothing.
@@ -640,8 +659,27 @@ def _output_breaks(n: Noun) -> list[Break]:
     return breaks
 
 
+def _is_verb_leaf(main: ast.Module | None) -> bool:
+    """A verb leaf (arch-python/CLI.md §8): one action, run by flags, with no verbs beneath
+    it. Its `__main__.py` lists no children, defines no `subcommands()`, and has a
+    `parser()` that adds no verb and a `main()`. It is not the noun-with-verbs form this
+    module builds, and `check_cli_commands.py` grades it, as Pattern 3."""
+    if main is None or _funcs(main, "subcommands") is not None:
+        return False
+    parser, commands = _funcs(main, "parser"), _literal(main, "commands")
+    return (
+        parser is not None
+        and _funcs(main, "main") is not None
+        and isinstance(commands, ast.List)
+        and not commands.elts
+        and not _parser_verbs(parser)
+        and not _calls(parser, "add_subparsers")
+    )
+
+
 def noun_state(n: Noun) -> tuple[str, list[Break]]:
-    """`("fresh", [])`, `("conforms", [])` or `("breaks", [each break])` for one noun.
+    """`("fresh", [])`, `("conforms", [])`, `("leaf", [])` or `("breaks", [each break])`
+    for one noun.
 
     Conforming is the canonical form read off the code, with nothing written into it to be
     recognised by: every file present, `VERBS` a literal, `subcommands()` a literal list,
@@ -649,6 +687,9 @@ def noun_state(n: Noun) -> tuple[str, list[Break]]:
     `set_defaults(func=_cmd_<verb>)`, `main(argv)`, one `_cmd_<verb>` and one
     `print_<verb>` per verb, the test's `SAMPLES` a literal, all four verb lists equal,
     and no module of the noun outside `lib/renderer/` writing output itself.
+
+    A verb leaf is the other shape CLI.md allows a noun's node, and it is not graded
+    against this one: it is `leaf`, never `breaks`.
     """
     wanted = [
         (n.main if rel == "__main__.py" else n.dir / rel, names)
@@ -660,14 +701,15 @@ def noun_state(n: Noun) -> tuple[str, list[Break]]:
         path.exists() for path, _ in wanted[:3] if path != n.main or not n.is_root
     ):
         return "fresh", []
+    if not n.is_root and _is_verb_leaf(_tree(n.main)):
+        return "leaf", []
     breaks = [b for path, names in wanted for b in _file_breaks(path, names)]
     breaks += _file_breaks(n.test, (), absent="test-absent")
     breaks += _output_breaks(n)
     main_path, api_path = n.main, n.dir / "api.py"
     main, api, test = _tree(main_path), _tree(api_path), _tree(n.test)
     plain = _tree(n.dir / "lib" / "renderer" / "plaintext.py")
-    # Every check below runs on whichever files parse, so one missing file does not hide
-    # what is wrong with the others: the list is the whole of the work, not its first line.
+    # Every check below runs on whichever files parse, so one missing file hides nothing.
     lists: dict[str, set[str]] = {}
     for label, tree, owner, path, kind in (
         ("VERBS", api, "VERBS", api_path, "not-literal"),

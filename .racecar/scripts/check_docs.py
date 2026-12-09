@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Mechanical pre-pass check for markdown docs in any repo.
 
-Implements the checks `doc-coherence/README.md` prescribes as its mechanical
-pre-pass. Nothing in this script is repo-specific — it discovers the repo
-root and layout at runtime, so the same file works for racecar and for any
-consumer that adopts the doc-coherence standard.
+The mechanical pre-pass `doc-coherence/README.md` prescribes. Nothing here is
+repo-specific: the root and layout are discovered at runtime.
 
 Checks:
 
@@ -16,18 +14,14 @@ Checks:
      when the same basename lives in more than one directory.
   3. Vocabulary identity — every line of the form
      ``<Class> values are literal: **<literal>**`` agrees with every other
-     instance of the same ``<Class>`` across the repo's markdown. Catches
-     drift between sibling READMEs that each repeat the same output
-     vocabulary inline (e.g. severity / verdict literals).
+     instance of the same ``<Class>`` across the repo's markdown.
 
 Matches inside inline code spans (single backticks) and triple-backtick
 fenced code blocks are ignored — they are literals, not links.
 
 Discovery:
   - REPO_ROOT is the nearest ancestor of the current working directory
-    containing a `.git` entry (same rule `git` itself uses). Falls back to
-    CWD if no `.git` is found — so the script also runs against plain
-    directories that aren't git repos.
+    containing a `.git` entry, else CWD.
   - DOC_SEARCH_DIRS is REPO_ROOT plus every top-level non-hidden directory
     under it, sorted alphabetically for deterministic first-match behavior.
   - Hidden directories (names starting with `.`) are skipped everywhere.
@@ -59,19 +53,13 @@ from lib.shared._root import find_repo_root
 REPO_ROOT = find_repo_root()
 
 
-# The library pyproject.toml lives at the repo root in every shape (src,
-# src+server, server) — see arch-python/PACKAGING.md §"Scope". check_docs does
-# not import check_packaging's detect_shape: the location is the same in every
-# shape, so there is no shape to detect, and the import would buy nothing.
+# The library pyproject.toml is at the repo root in every shape
+# (arch-python/PACKAGING.md).
 PYPROJECT_CANDIDATES = ("pyproject.toml",)
 
 
 def project_pyproject_path(repo_root: Path | None = None) -> Path | None:
-    """Return the project's root pyproject.toml path, or None if it does not exist.
-
-    The library pyproject is at the repo root in every shape. Shared, reusable
-    across the doc-coherence checkers (and importable by sibling scripts).
-    """
+    """Return the project's root pyproject.toml path, or None if it does not exist."""
     root = repo_root if repo_root is not None else REPO_ROOT
     for candidate in PYPROJECT_CANDIDATES:
         pyproject = root / candidate
@@ -83,8 +71,7 @@ def project_pyproject_path(repo_root: Path | None = None) -> Path | None:
 def load_project_pyproject(repo_root: Path | None = None) -> dict[str, Any]:
     """Parse and return the project's pyproject.toml as a dict.
 
-    Locates the file via :func:`project_pyproject_path` (the shared two-home
-    probe). Returns ``{}`` when no pyproject exists or it cannot be parsed.
+    Returns ``{}`` when no pyproject exists or it cannot be parsed.
     """
     pyproject = project_pyproject_path(repo_root)
     if pyproject is None:
@@ -95,30 +82,19 @@ def load_project_pyproject(repo_root: Path | None = None) -> dict[str, Any]:
         return {}
 
 
-# Both spellings of pylint's first section. `MASTER` is the legacy name, `MAIN` the
-# current one, and pylint honors either -- so a reader that knows only one silently
-# drops the whole list for every repo that used the other. The order is MAIN first
-# because that is the spelling a new repo writes; a repo carrying both gets the union.
+# Both spellings of pylint's first section; pylint honors either, and a repo carrying
+# both gets the union.
 PYLINT_MAIN_SECTIONS = ("MAIN", "MASTER")
 
 
 def ignore_path_patterns(repo_root: Path | None = None) -> tuple[str, ...]:
     """The project's declared out-of-scope path regexes, as written.
 
-    Honors ``ignore-paths`` under either spelling of pylint's first section
-    (``[tool.pylint.MAIN]`` / ``[tool.pylint.MASTER]``) in the project's
-    ``pyproject.toml``, so the script doesn't drown the report in vendored
-    third-party drift the project has already declared out-of-scope. Reads the
-    root ``pyproject.toml`` (the library pyproject in every shape). No
-    pyproject / no key -> empty tuple.
+    Read from ``ignore-paths`` under ``[tool.pylint.MAIN]`` or ``[tool.pylint.MASTER]``
+    in the root ``pyproject.toml``. No pyproject or no key: empty tuple.
 
-    Raw strings rather than compiled patterns, because one consumer is not a
-    matcher: `racecar.mk` passes the list back to pylint on the command line
-    (see the LINT_IGNORE_PATHS argument there). :func:`ignore_patterns` compiles
-    them for the checkers that match against them.
-
-    Shared, reusable across the doc-coherence checkers so the ignore-paths
-    reader lives in exactly one place.
+    Raw strings, because `racecar.mk` passes them back to pylint on the command line;
+    :func:`ignore_patterns` compiles them for the checkers.
     """
     return _pylint_main_list("ignore-paths", repo_root)
 
@@ -126,11 +102,8 @@ def ignore_path_patterns(repo_root: Path | None = None) -> tuple[str, ...]:
 def _pylint_main_list(key: str, repo_root: Path | None = None) -> tuple[str, ...]:
     """One list-valued key of pylint's first section, under either spelling, as written.
 
-    Two keys are read through this: ``ignore-paths`` (path regexes) and
-    ``ignore-patterns`` (base-name regexes). pylint scopes files out by BOTH and gives
-    each one value, so a recipe passing either on the command line has to carry what the
-    rcfile declared or silently replace it -- the same argument, twice, which is why the
-    reader is shared rather than written once per key.
+    Read for ``ignore-paths`` (path regexes) and ``ignore-patterns`` (base-name
+    regexes).
     """
     data = load_project_pyproject(repo_root)
     if not data:
@@ -150,12 +123,9 @@ def _pylint_main_list(key: str, repo_root: Path | None = None) -> tuple[str, ...
 def ignore_name_patterns(repo_root: Path | None = None) -> tuple[str, ...]:
     """The project's declared out-of-scope BASE-NAME regexes (``ignore-patterns``).
 
-    The companion to :func:`ignore_path_patterns`, and the one pylint applies to a file
-    rather than to the directory holding it: ``ignore-paths`` prunes a tree during the
-    walk, but an individual module inside a package is scoped out by base name or not at
-    all. `racecar.mk` needs that distinction to grade the entry points under their own
-    profile (arch-python/PYTHON.md §2). Not consumed by the doc checkers, which scope by
-    path.
+    pylint applies this to a file rather than to the directory holding it; `racecar.mk`
+    uses it to grade entry points under their own profile. Not consumed by the doc
+    checkers.
     """
     return _pylint_main_list("ignore-patterns", repo_root)
 
@@ -244,24 +214,16 @@ def _check_links(md_path: Path) -> list[str]:
     return errors
 
 
-# A citation of a file in THIS repo by path: `scripts/x.py`, `../src/acme/mod.py`,
-# `$RACECAR/scripts/x.sh`. Only the repo-relative tail is captured -- the prefix varies with
-# where the citing file sits and with which env var the author happened to use.
-#
-# Scoped to `.py` / `.sh` on purpose. Every path shape is citable, and matching all of them
-# grades URLs, shell fragments and prose about other repos; these two are what racecar's own
-# tooling is written in, which is what relocates and leaves the citation behind.
+# A citation of a `.py` or `.sh` file in this repo by path: `scripts/x.py`,
+# `../src/acme/mod.py`, `$RACECAR/scripts/x.sh`. Only the repo-relative tail is
+# captured.
 PATH_CITATION = re.compile(
     r"(?:\.\./)*(?:\$\{?RACECAR(?:_HOME)?\}?/)?"
     r"([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+\.(?:py|sh))"
 )
 
-# Names that are ILLUSTRATIONS, not citations. A doc writes `scripts/foo.py` to mean
-# "any script", or `src/acme/engine/run.py` to mean "your package"; resolving those
-# against the tree would report the example as drift and teach the reader to distrust
-# the checker. Matched against EVERY path segment, not the filename alone, and as stems,
-# so an example is exempt whichever extension it carries -- this checker's own docstring
-# cites `$RACECAR/scripts/x.sh`.
+# Illustrative path segments, not citations (`scripts/foo.py` meaning any script).
+# Matched as stems against every path segment.
 SYNTHETIC_SEGMENTS = frozenset(
     {
         "a",
@@ -290,37 +252,20 @@ SYNTHETIC_SEGMENTS = frozenset(
     }
 )
 
-# Homes where a dead path is not drift. CHANGELOG.md is a RECORD -- it says what was true
-# at 0.79.0, and editing it to match today would be falsifying history to satisfy a
-# checker. `tests/`, `drafts/` and `templates/` hold fixtures and examples by construction.
-#
+# Homes where a dead path is not drift: CHANGELOG.md records past state; `tests/`,
+# `drafts/` and `templates/` hold fixtures and examples.
 CITATION_EXEMPT = ("CHANGELOG.md", "tests/", "drafts/", "templates/")
 
-# racecar's DELIVERED files are exempt too, and they are found rather than named: sync
-# writes `.racecar-delivered.txt` into the directory it delivers into, so a copy sits
-# beside that record and racecar's own source does not. The record's name comes from
-# `lib.shared._constants`, the delivered mirror of `racecar.lib.delivery.record`.
-#
-# They earn the exemption because they cite racecar's own docs -- `arch-python/SURFACES.md`,
-# `PYTHON.md` -- which an adopter has no copy of and never will.
+# racecar's delivered files are exempt too (see `_is_delivered`): they cite racecar's
+# own docs, which an adopter has no copy of.
 
 
 @functools.lru_cache(maxsize=1)
 def _tracked() -> frozenset[str] | None:
     """Every path git tracks here, or None when that cannot be answered.
 
-    The gate grades what is COMMITTED. A gitignored path is out of scope by that fact
-    alone, which is why this asks git instead of keeping a list of build-artifact
-    directory names -- a hand-maintained third category between "tracked" and "ignored"
-    is a list that goes stale, and the answer is already authoritative one command away.
-
-    It matters in practice rather than in principle: a checkout carrying a stale `build/`
-    from an earlier `pip install .` holds a COPY of every module, dead citations and
-    all.
-
-    None on any failure -- not a git repo, no git -- and the caller then grades everything.
-    Failing open is right here because the enumeration is a narrowing, not the check: a
-    delivered checker that graded nothing outside git would be silently inert in a tarball.
+    A gitignored path is out of scope. None on any failure (not a git repo, no git); the
+    caller then grades everything, so a delivered checker still works in a tarball.
     """
     out = git_ls(REPO_ROOT, "-z")
     if out is None:
@@ -332,12 +277,8 @@ def _tracked() -> frozenset[str] | None:
 def _top_level() -> frozenset[str]:
     """The repo's own top-level entry names.
 
-    The discriminator between a CITATION and an ILLUSTRATION, since the pattern is not
-    anchored to `scripts/`. `athena/prices/loader.py` in a worked example and
-    `raw.githubusercontent.com/.../sync_remote.py` in an install line are both paths that do
-    not resolve, and neither is drift -- they do not name this repository at all. Requiring
-    the first segment to be something that actually sits at the root separates the two
-    mechanically.
+    A path whose first segment is not a top-level entry does not name this repo, so it
+    is an illustration, not a citation.
     """
     return frozenset(p.name for p in REPO_ROOT.iterdir())
 
@@ -345,9 +286,8 @@ def _top_level() -> frozenset[str]:
 def _is_delivered(path: Path) -> bool:
     """True when racecar delivered this file, by the record sync leaves beside it.
 
-    Walks up to the repo root rather than testing one directory, because a delivered
-    entry can bring a sibling package with it -- `check_packaging.py` travels with
-    `lib/packaging/`, twenty modules one level down from the record.
+    Walks up to the repo root: a delivered entry can bring a sibling package one or more
+    levels below the record.
     """
     for parent in path.parents:
         if (parent / DELIVERED_RECORD_REL).is_file():
@@ -360,9 +300,8 @@ def _is_delivered(path: Path) -> bool:
 def _exempt_from_citations(path: Path) -> bool:
     """True when a dead citation in this file is not drift.
 
-    Serves both citation checks. A file that git does not track is out of scope by that
-    fact, and the homes in CITATION_EXEMPT hold records, fixtures or another repo's
-    files by construction.
+    Untracked files, delivered files, the brief's generated inventory, and the homes in
+    CITATION_EXEMPT.
     """
     rel = path.relative_to(REPO_ROOT).as_posix()
     tracked = _tracked()
@@ -371,10 +310,8 @@ def _exempt_from_citations(path: Path) -> bool:
     if _is_delivered(path):
         return True
     if rel.startswith("docs/summary/") and rel.endswith("-INVENTORY.md"):
-        # The brief's generated inventory. Its cells are members `check_brief.py --apply`
-        # enumerated from the tree and grades by a byte comparison, not paths a person
-        # cited; a `delivered-file` member is where a file lands in an ADOPTER
-        # (`.racecar/templates/cli/...`), which this tree need not mirror.
+        # The brief's generated inventory: enumerated from the tree by
+        # `check_brief.py --apply`, not cited by a person.
         return True
     return any(
         rel == part or rel.startswith(part) or f"/{part}" in f"/{rel}"
@@ -385,23 +322,12 @@ def _exempt_from_citations(path: Path) -> bool:
 def _check_path_citations(path: Path) -> list[str]:
     """Every path to a `.py` or `.sh` file cited here that resolves to nothing.
 
-    `check_script_ownership` reads only the `scripts:` frontmatter blocks, and
-    `_check_links` only markdown links; prose and docstring citations are inline code
-    spans and bare paths in `Usage:` blocks, which neither sees. A rule professed in a
-    reviewer checklist is a rule that holds until the reviewer is busy (PRINCIPLES.md
-    R-02).
+    `check_script_ownership` reads only `scripts:` frontmatter and `_check_links` only
+    markdown links; this reads inline spans and bare paths in prose and docstrings.
 
-    Two discriminators, both mechanical, separate a citation from everything else:
-    `_top_level` for "does this name THIS repo" and `SYNTHETIC_SEGMENTS` for "is this an
-    illustration".
-
-    **Resolved from the citing file's directory OR the repo root, and either hit passes.**
-    A lens README writing `../scripts/check_docs.py` is correct, and grading it against
-    only one of the two roots reports the correct form as broken -- which inflates the
-    finding count several-fold and buries the real ones.
-
-    Fenced blocks are NOT skipped, unlike `_check_links`. A dead path inside a runnable
-    snippet is the worst instance of this defect, not an exempt one: the reader copies it.
+    `_top_level` decides whether a path names this repo; `SYNTHETIC_SEGMENTS` decides
+    whether it is an illustration. A path resolves from the citing file's directory or
+    the repo root, and either passes. Fenced blocks are read: a reader copies them.
     """
     if _exempt_from_citations(path):
         return []
@@ -412,25 +338,14 @@ def _check_path_citations(path: Path) -> list[str]:
         for match in PATH_CITATION.finditer(line):
             cited = match.group(1)
             if line[: match.start(1)].endswith("~/"):
-                # A HOME-relative citation, not a repo one. `PATH_CITATION` has no branch
-                # for `~/`, so the capture begins after it and `~/.claude/hooks/x.sh`
-                # arrives here as `.claude/hooks/x.sh` -- which, resolved against the
-                # repo root, is reported missing in any repo that has a top-level
-                # `.claude/`, because the gate below admits a citation only when its
-                # first segment names a real top-level entry.
-                #
-                # Skipped rather than resolved against $HOME. This checker grades what the
-                # repo commits, and a developer's home directory is neither committed nor
-                # the same on two machines -- resolving there would make the gate answer
-                # differently per machine, which is the one thing a gate may not do.
+                # A home-relative citation (`~/...`) is not a repo one, and a home
+                # directory is not committed, so it is skipped.
                 continue
             if any(Path(seg).stem in SYNTHETIC_SEGMENTS for seg in cited.split("/")):
                 continue
             if cited.split("/")[0] not in _top_level():
                 continue
-            # The capture starts after any `../` run, so resolve from the citing file with
-            # that run put back. A citation climbing to a sibling package, read without its
-            # climb, names a directory under the citing file that does not exist.
+            # Resolve from the citing file with any `../` run put back.
             climb = re.search(r"(?:\.\./)+$", line[: match.start(1)])
             relative = (climb.group(0) if climb else "") + cited
             if (path.parent / relative).exists() or (REPO_ROOT / cited).exists():
@@ -442,21 +357,13 @@ def _check_path_citations(path: Path) -> list[str]:
 def _find_doc(fname: str, src: Path | None = None) -> Path | None:
     """Resolve an unprefixed `FILENAME.md` citation.
 
-    Two basenames can collide across directories (`architecture/R09-surfaces/README.md`
-    and `arch-python/SURFACES.md`). Resolving by search order alone picks one
-    arbitrarily and validates the citation against the wrong document, so when
-    several candidates exist prefer the one that actually holds the cited
-    section. Falls back to search order when no candidate does.
+    A file of that name beside the citing file wins; otherwise the first match in
+    DOC_SEARCH_DIRS.
     """
     candidates = [d / fname for d in DOC_SEARCH_DIRS if (d / fname).is_file()]
     if not candidates:
         return None
     if src is not None:
-        # Locality wins: a citation in arch-python/SURFACES.md to `PYTHON.md §4`
-        # means its own directory's PYTHON.md. Disambiguating by *which candidate
-        # happens to contain the section* would make a stale citation pass
-        # whenever any same-named doc anywhere has that number, which is not a
-        # check at all.
         local = src.parent / fname
         if local.is_file():
             return local
@@ -514,9 +421,7 @@ VOCAB_LINE = re.compile(r"(\b[A-Z][a-z]+)\s+values\s+are\s+literal:\s*\*\*([^*]+
 def _check_vocabulary_identity(md_paths: list[Path]) -> list[str]:
     """Every `<Class> values are literal: **<literal>**` must agree across the repo.
 
-    Catches drift between sibling READMEs that each repeat the same output
-    vocabulary inline. If only zero or one source declares a class, nothing
-    to check — the rule is identity, not existence.
+    Fewer than two sightings of a class means nothing to check.
     """
     sightings: dict[str, list[tuple[str, Path, int]]] = {}
     for md_path in md_paths:
@@ -545,22 +450,12 @@ def _check_vocabulary_identity(md_paths: list[Path]) -> list[str]:
 def print_ignore_paths() -> int:
     """Print the declared out-of-scope regexes, comma-joined, for a non-Python caller.
 
-    `racecar.mk` needs the same list the checkers read: pylint gives
-    ``--ignore-paths`` ONE value, so anything a recipe passes on the command line
-    has to already carry what the rcfile declared, or the flag silently replaces
-    it. A Make recipe cannot import this module, so the reader prints instead --
-    one home, four consumers, rather than a second parser in the Makefile.
+    `racecar.mk` passes the list to pylint's ``--ignore-paths``, which takes one value,
+    so the recipe must carry what the rcfile declared. Comma-joined: pylint's own list
+    syntax.
 
-    Comma-joined because that is pylint's own list syntax, on the command line and
-    in the rcfile alike: it splits every value of this option on commas, so a
-    pattern carrying one is already not expressible upstream and nothing is lost
-    by joining here.
-
-    Refuses (exit 1, nothing on stdout) when a pyproject exists and does not parse.
-    :func:`load_project_pyproject` deliberately swallows that -- a doc checker must
-    not die because an unrelated table is malformed -- but the Makefile consumer
-    must not read "no exclusions" out of "could not read the exclusions" and lint a
-    tree the repo scoped out.
+    Refuses (exit 1, nothing on stdout) when a pyproject exists and does not parse, so
+    Make never reads "no exclusions" out of "could not read the exclusions".
     """
     pyproject = project_pyproject_path()
     if pyproject is not None:
@@ -576,9 +471,7 @@ def print_ignore_paths() -> int:
 def print_ignore_patterns() -> int:
     """:func:`print_ignore_paths` for ``ignore-patterns``, and refusing the same way.
 
-    Separate flags rather than one that prints both, because the two are separate pylint
-    options with separate values: joining them would hand pylint a base-name regex where
-    it expects a path one, and neither would match.
+    A separate flag, because pylint takes the two as separate options.
     """
     pyproject = project_pyproject_path()
     if pyproject is not None:
@@ -594,9 +487,8 @@ def print_ignore_patterns() -> int:
 def main(argv: list[str] | None = None) -> int:
     """Run the mechanical doc pre-pass over the repo's markdown; return an exit code.
 
-    `argv` defaults to EMPTY, not to ``sys.argv[1:]``: the in-process caller is a test
-    suite, and under pytest ``sys.argv`` carries pytest's own flags, which this would
-    then reject as unknown. The script entry point below passes the real argv.
+    `argv` defaults to empty, not ``sys.argv[1:]``, because the in-process caller is
+    pytest, whose own flags would be rejected.
     """
     args = list(argv or ())
     if args == ["--print-ignore-paths"]:
@@ -604,8 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     if args == ["--print-ignore-patterns"]:
         return print_ignore_patterns()
     if args:
-        # Unknown arguments are refused: ignoring them would give a caller that
-        # misspelled the flag a full doc run reporting OK and an empty exclusion list.
+        # Unknown arguments are refused, so a misspelled flag cannot report OK.
         print(f"check_docs: unknown argument(s): {' '.join(args)}", file=sys.stderr)
         return 2
     errors: list[str] = []
@@ -617,8 +508,6 @@ def main(argv: list[str] | None = None) -> int:
         errors.extend(_check_links(md_path))
         errors.extend(_check_path_citations(md_path))
     errors.extend(_check_vocabulary_identity(md_paths))
-    # The patterns ARE the filter: naming these four kinds is what lets the enumeration
-    # skip the rest instead of reading and rejecting it.
     for path in repo_files(REPO_ROOT, "*.py", "*.yaml", "*.toml", "Makefile"):
         if path.is_dir() or _is_hidden(path) or _is_ignored(path):
             continue

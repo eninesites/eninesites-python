@@ -10,18 +10,9 @@ from ._findings import Finding
 def check_legacy_version_file(
     root: Path, *, has_canonical_version: bool
 ) -> list[Finding]:
-    """A `VERSION` file at repo root is redundant when a canonical
-    `[project].version` exists; pyproject is then the sole source.
+    """A Finding for a root `VERSION` file when `[project].version` exists (PACKAGING.md §8).
 
-    The rule is contingent on that canonical version. If the library pyproject
-    declares no `[project].version` -- a repo that is not a deployable/publishable
-    package (docs, scripts, a standards framework) has no `[project]` table at
-    all -- there is nothing for VERSION to be redundant with, so VERSION is the
-    legitimate version home and is not flagged. Only when `[project].version`
-    exists is a separate `VERSION` file dead canon. See PACKAGING.md §8.
-
-    When applicable, flag as a Finding so projects migrate. Not a Blocker --
-    harmless if it happens to match pyproject, but it's dead canon.
+    Without `[project].version`, `VERSION` is the version home and is not flagged.
     """
     if not has_canonical_version:
         return []

@@ -1,15 +1,8 @@
-"""Materialize the graph on demand. NOTHING IS CACHED ON DISK.
+"""Materialize the graph on demand; nothing is cached on disk.
 
 The tree is the only stored representation: one directory per node, its fields in
 that node's README frontmatter, its edges in `pnode`. Everything else — the edge
-list, the reverse index, in-degree, coverage — is computed fresh on every read.
-
-A cached projection of a graph is a second home for the graph (P-02): it drifts
-silently, and a checker that reads it is validating the cache rather than the tree.
-
-Named `materialize`, not `graph` — the module it lives in is `racecar.graph`, and a
-verb sharing its parent's own name (`racecar.graph graph`) reads as a mistake before
-anyone runs it. "Materialize" is the word the rule above uses.
+list, the reverse index, in-degree, coverage — is computed fresh on every read (P-02).
 
 Usage:
     python -m racecar.graph materialize            # the tree, with coverage
@@ -83,9 +76,8 @@ def _claimed(n: dict[str, Any]) -> list[str]:
 
 def _coverage(nodes: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """The `--coverage` view: declared against enforced, and enforced against tested."""
-    # The denominator is DERIVED, not the tree. A key the tree never named is
-    # still a declaration a checker reads, and scoring against the tree alone
-    # flatters the result by exactly the keys nobody thought of.
+    # The denominator is derived, not the tree: a key the tree never named is still a
+    # declaration a checker reads.
     derived = derive()
     undeclared = {
         k
@@ -151,14 +143,9 @@ def run(
 ) -> dict[str, Any]:
     """The tree, its edges, its orphans, or its coverage: one view of one walk, as a record.
 
-    `data` threads the bare walk and `--edges` to an arbitrary tree the
-    same way `check`/`build` read one — the declared (or fallback) topology stays
-    racecar's own vocabulary regardless (see `lib.topology._walk.load`'s docstring).
-    `--coverage` and `--orphans` stay scoped to racecar's OWN tree whatever `data` is: both
-    ask whether RACECAR's shipped checkers (`derive()`, `ROOT / "scripts"`) cover what
-    is declared, which is meaningless pointed at someone else's repo — a foreign
-    `data`'s nodes are still checked against racecar's own derived perimeter, not a
-    perimeter of `data`'s own.
+    `data` points the bare walk and `--edges` at an arbitrary tree; the topology stays
+    racecar's own vocabulary (see `lib.topology._walk.load`). `--coverage` and `--orphans`
+    always grade against racecar's own shipped checkers.
 
     `view` names which of the four the record is. Raises `NotADirectoryError` when `data`
     is not a directory.
@@ -224,8 +211,7 @@ def _show(data: Path | None, *, edges: bool, orphans: bool, coverage: bool) -> i
         print(text.refusal("materialize: error", err), file=sys.stderr)
         return 1
     rendered = text.materialize(record)
-    # An edge list or an orphan list can be empty, and then the view prints nothing at
-    # all rather than one blank line.
+    # An empty edge or orphan list prints nothing.
     if rendered:
         print(rendered)
     return 0

@@ -21,8 +21,7 @@ from lib.shared import _frontmatter
 def in_selection(declared: list[str], selected: list[str], domain: str) -> bool:
     """Whether a node declaring `declared` domains is in this run's selection as `domain`.
 
-    A node declaring NO domain stays in whatever was selected: you cannot filter by a domain
-    a node does not have, and "declares no domain" is exactly what has to be reported.
+    A node declaring no domain is in every selection, so it can be reported.
     """
     return not (declared and selected and domain not in selected)
 
@@ -30,9 +29,9 @@ def in_selection(declared: list[str], selected: list[str], domain: str) -> bool:
 def reserved_nouns(lexicon: Lexicon) -> frozenset[str]:
     """The nouns the delivered lexicon reserves: `kind: noun` with `status: reserved`.
 
-    A reserved noun is not eligible: no repo may declare it, and the tuple list leaves it
-    out. It binds a repo that RECEIVES the delivered lexicon (`.racecar/docs/lexicon/`), not
-    racecar, which authors it (`docs/rc_lexicon/`) and holds the word's owner.
+    A reserved noun is not eligible and no repo may declare it. It binds a repo that
+    receives the delivered lexicon (`.racecar/docs/lexicon/`), not racecar, which
+    authors it (`docs/rc_lexicon/`).
     """
     return frozenset(
         str(_frontmatter.load(lexicon.path(entry)).get("name")).strip('"')
@@ -48,13 +47,9 @@ def eligible_nouns(
 ) -> dict[tuple[str, ...], Path]:
     """The nouns a run acts on: `declared_nouns` in the `selected` domains, less the reserved.
 
-    `selected` is REQUIRED, so the rule "a pass grades one projection" is not re-typed
-    at each reader, where one reader that forgot to filter would grade the ansible
-    projection and report racecar's nodes. A caller that must supply the projection
-    cannot forget it; `eligible_domains` is where a run's projection comes from.
-
-    A noun declaring NO domain is in every selection, by `in_selection`'s rule: you cannot
-    filter by a domain a node does not have, and "declares no domain" has to be reported.
+    `selected` is required, so no reader grades another domain's projection by
+    forgetting to filter; `eligible_domains` supplies it. A noun declaring no domain is
+    in every selection (`in_selection`).
     """
     reserved = reserved_nouns(lexicon)
     found: dict[tuple[str, ...], Path] = {}
@@ -70,13 +65,10 @@ def eligible_nouns(
 def eligible_domains(
     lexicon: Lexicon, requested: list[str] | None = None, *, every: bool = False
 ) -> list[str]:
-    """The domains a run acts on, built once: every declared domain under `every`, else the
-    ones `requested`, else the corpus's own.
+    """The domains a run acts on: all (`every`), `requested`, or the corpus's own.
 
-    A requested domain the lexicon declares nothing under is not an error: it holds nothing,
-    so every verb answers with nothing, which is the true answer. The default is the corpus's
-    own domain, read from its root node, never the literal `racecar`, which is this repo's
-    answer and nobody else's.
+    A requested domain with no entries is not an error; it holds nothing. The default is
+    the corpus's own domain, read from its root node, never the literal `racecar`.
     """
     if every:
         return declared_domains(lexicon)

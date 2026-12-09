@@ -16,21 +16,12 @@ def _package_dirs(
 ) -> list[Path]:
     """The importable package directories this project publishes.
 
-    Read from `[tool.setuptools.packages.find].where`, which is optional: nothing in
-    this audit requires it and setuptools auto-discovers a src-layout without it. When
-    it is absent the answer is the SHAPE's packaged root, never a guess — `where` is
-    always `SRC` (PACKAGING.md §"Consuming the shape"). The shapes that reach this check
-    are `src`, `src+server`, `server`, `flat` and `flat+server`, whose roots are `src`,
-    `src`, `server`, and for the two flat shapes the package itself.
+    Read from `[tool.setuptools.packages.find].where` when set, else the shape's `SRC`
+    (PACKAGING.md §"Consuming the shape"): `src`, `server`, or for the flat shapes the
+    package itself. The repo root is never scanned.
 
-    The repo root is deliberately never scanned. In the flat shapes `SRC` is the one
-    package `[project].name` names, not the root, because scanning the root cannot produce
-    a right answer — only wrong ones, by reporting every root directory that happens to be
-    importable. A `tests/` package is the common case, and the finding then asks the
-    owner to ship a PEP 561 marker from a package no consumer imports.
-
-    A package is a directory with an `__init__.py`; namespace directories (`src`
-    itself) are not. A root that is itself a package (the flat shapes) is that package.
+    A package is a directory with an `__init__.py`; a root that is itself a package (the
+    flat shapes) is that package.
     """
     setuptools = (lib_data or {}).get("tool", {}).get("setuptools", {})
     find = setuptools.get("packages", {}).get("find", {})
@@ -58,20 +49,9 @@ _SHIPS_PACKAGE_FILES = (
 def _ships_marker(lib_data: dict[str, Any] | None) -> bool:
     """True when the build backend is told to include `py.typed` in the wheel.
 
-    Two forms satisfy it under setuptools. The explicit one is
-    `[tool.setuptools.package-data]` naming the marker under any key (`"*"` or the package
-    name). The implicit one is `include-package-data = true`, where setuptools takes the
-    file set from the SCM or `MANIFEST.in` — looser, but it genuinely ships the marker, and
-    a checker that refused it would be prescribing a mechanism rather than the outcome.
-
-    Every backend racecar can meet ships the marker with no configuration at all: flit
-    (`flit_core.buildapi`) and hatchling (`hatchling.build`) put every file inside the
-    package into the wheel, and setuptools includes a package's `py.typed` on its own --
-    measured with setuptools 84, even under `include-package-data = false`. racecar's canon
-    requires `setuptools>=77`; the versions between 77 and 84 were not measured. Reading
-    only setuptools' keys reported stripe-python, which builds with flit and ships
-    `stripe/py.typed`, as not shipping it.
-    The keys below still answer for a backend outside this list.
+    True for a backend in `_SHIPS_PACKAGE_FILES` (flit, hatchling and setuptools ship the
+    marker with no configuration). Otherwise `[tool.setuptools.package-data]` naming the
+    marker under any key, or `include-package-data = true`, satisfies it.
     """
     backend = (lib_data or {}).get("build-system", {}).get("build-backend")
     if backend in _SHIPS_PACKAGE_FILES:
@@ -95,26 +75,9 @@ def check_py_typed(
 ) -> list[Finding]:
     """A published library declares its own types with a `py.typed` marker (PEP 561).
 
-    Without it a fully annotated library is not merely half-typed to its consumers, it
-    is INVISIBLE: mypy reports `import-untyped` at the boundary and degrades every value
-    crossing it to `Any`, silently. The marker is what makes annotation work travel past
-    the repo that wrote it. This is the mirror of the type-stub rule in §6 — that one is
-    about consuming a dependency whose types are missing; this one is about not being
-    that dependency.
-
-    Two halves, because either alone is inert: the marker must exist beside the package,
-    and the build backend must be told to ship it, or it stays in the tree and never
-    reaches the wheel.
-
-    Contingent on `[project]`. A repo with no `[project]` table publishes nothing (a
-    docs tree, a standards framework, a scripts collection), so there is no consumer to
-    be invisible to and the rule does not apply.
-
-    Both are Findings, not Blockers. Declaring types is a commitment to their stability,
-    and whether to make it is the owner's call (../shared/OWNERSHIP.md); racecar names
-    the cost of not making it rather than refusing to pass. The second finding is the
-    sharper one — a marker that exists but does not ship is a stated intent the build
-    silently drops.
+    Without it mypy reports `import-untyped` and treats the library as `Any`. Two
+    Findings: the marker must exist beside the package, and the build backend must ship it.
+    Applies only to a repo with a `[project]` table.
     """
     project = (lib_data or {}).get("project")
     if not isinstance(project, dict):

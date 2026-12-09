@@ -23,8 +23,7 @@ and beneath them `_cli` (building), `_conform` (planning), `_form` (the canonica
 and the paths and lines a record carries), and `renderer.text` (every line a verb prints).
 
 Each verb's `run` is re-exported under the name the api gives it, so this package is the
-api a verb's `main` calls when its caller names none. Public names are re-exported here,
-and nothing else is.
+api a verb's `main` calls when its caller names none.
 
 Complexity: O(1) -- re-exports only
 """

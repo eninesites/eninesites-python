@@ -4,8 +4,7 @@
 server shell and its REST and MCP surfaces with racecar's server generator
 (`racecar.lib._server`, which `racecar.surface` shares), and writes the Authorization Server
 from `arch-python/templates/authserver/`. None of that is delivered, so an adopter's
-`scripts/package.py` cannot build any of it. `scripts/surface.py` answers `rest` and `mcp`
-the same way, for the same reason.
+`scripts/package.py` cannot build any of it.
 
 `python -m racecar.package create` does not reach this module: it runs
 `racecar.package.api.create`, whose rungs are racecar's own code. The flags are

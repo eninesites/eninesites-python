@@ -59,7 +59,7 @@ def run(
             "shadowed": [],
             "not_graded": [],
         }
-    # THE LIST, read once. Everything below either loops it or is handed it.
+    # The list, read once.
     listed = graph(root, lexicon, selected)
     # The whole check, composed once, so every route runs exactly this.
     result = checked(listed, apply=apply)
@@ -102,8 +102,7 @@ def main(
     code = FINDINGS if exit_code(record["findings"], strict) else OK
     # `--output` implies `--json`: naming a file asks for the record.
     if as_json or output is not None:
-        # Stdout is the machine's and carries exactly one document; the notes a person
-        # still needs go to stderr.
+        # Stdout carries exactly one document; notes go to stderr.
         notes = text.check_notes(record, answers=answers)
         if notes:
             print(notes, file=sys.stderr)

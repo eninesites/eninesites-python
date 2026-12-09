@@ -4,19 +4,16 @@
 Validates a brief produced by the ``racecar-llm-summary`` generator against
 the schema and structural budget declared in
 ``llm-summary/README.md`` (sections ``## Frontmatter (YAML)`` and
-``## Structural budget``). That spec is the contract; this script only
-mechanizes it.
+``## Structural budget``).
 
 Checks performed:
 
   1. Frontmatter YAML parses and matches the declared schema:
-     - ``generator.name``, ``generator.version`` (semver "X.Y.Z") — the
-       *generator's* version, i.e. racecar's. Shape only; never compared
-       against the brief'd repo, which is a different project on its own
-       version line.
+     - ``generator.name``, ``generator.version`` (semver "X.Y.Z") — racecar's
+       version. Shape only; never compared against the brief'd repo.
      - ``target.repo``, ``target.date`` (ISO YYYY-MM-DD), ``target.version``
-       (semver "X.Y.Z") — the *brief'd repo's* version, which is the stamp
-       checked against that repo's version home.
+       (semver "X.Y.Z") — the brief'd repo's version, checked against that
+       repo's version home.
      - ``bundle`` (non-empty list of filenames).
      - ``entities`` (required list). Each entry requires ``name``, ``case``
        (``db_backed`` / ``on_disk_managed`` / ``content_tree`` / ``none``),
@@ -30,8 +27,7 @@ Checks performed:
        ``cli_verbs`` / ``mcp_tools`` / ``library_exports`` / ``webhooks`` /
        ``signals`` / ``scripts``; enum members for HTTP ``method``.
      - ``inventory`` (required). One entry per enumerable declaration kind,
-       each naming the sources that yield its members from the tree. This is
-       the losslessness invariant; see check 3.
+       each naming the sources that yield its members from the tree. See check 3.
 
   2. Structural body checks:
      - Every §N.M with a body component appears as a heading at the depth
@@ -46,34 +42,20 @@ Checks performed:
        first-class recognized kind (``http_routes``, ``cli_verbs``,
        ``mcp_tools``, ``library_exports``, ``webhooks``, ``signals``).
 
-  3. Conformance — the inventory, checked in BOTH directions. Checks 1 and 2
-     ask whether the brief is BUILT correctly; they compare it against the
-     schema and can pass on a brief that describes a repo it has never seen.
-     This one asks whether the brief CONFORMS to the tree. For every kind in
-     ``inventory``, the declared member set and the set the tree yields under
-     that kind's sources must be equal:
+  3. Conformance. For every kind in ``inventory``, the declared member set and
+     the set the tree yields under that kind's sources must be equal:
      - a declared member no source yields is a PHANTOM (error, at the brief's
-       own ``file:line``) — the brief names something that is not there;
+       own ``file:line``);
      - a yielded member the brief does not declare is an OMISSION (error, at
-       the yielding ``file:line``) — the brief is lossy over that kind.
-     Neither direction alone is enough. A kind can lose one member and gain a
-     phantom in the same edit and keep its count.
+       the yielding ``file:line``).
+     Also resolves the paths the frontmatter names (``external_surface``
+     ``scripts[].path``) and reports an ``external_paths`` exemption that has
+     stopped being an exemption. "Is this in the repo" means ``git ls-files``,
+     never the filesystem.
 
-     Also resolves the paths the FRONTMATTER names (``external_surface``
-     ``scripts[].path``), not just the ones the body names, and reports an
-     ``external_paths`` exemption that has stopped being an exemption.
-
-     Every "is this in the repo" question here asks ``git ls-files``, never the
-     filesystem: gate scope is what is COMMITTED, so a gitignored ledger or a
-     stale ``__pycache__`` is out and a member the repo carries is in.
-
-  4. ``--challenge`` (reports, never gates; always exit 0). Prints handoff
-     probes with their answers, for the AUTHOR to hold, plus a token
-     identifying which revision of the brief a recipient has. It grades an
-     axis neither of the above reaches — whether the file is wholly in the
-     reader's context — and it cannot be a gate, because the reader is in
-     another chat on another machine. See ``llm-summary/SPEC.md``,
-     "The other half".
+  4. ``--challenge`` (reports only; always exit 0). Prints handoff probes with
+     their answers for the author, plus a token identifying which revision of
+     the brief a recipient has. See ``llm-summary/SPEC.md``, "The other half".
 
   5. Section review records, on the authored members. Each prose-carrying H2 and H3
      carries a comment naming the files it describes and git's object id for each at its
@@ -110,11 +92,7 @@ the brief.
 """
 
 # pylint: disable=too-many-lines
-# This validator is delivered to every adopter as ONE file by `racecar sync`
-# (see its manifest). Splitting it to satisfy the module-length cap would trade a
-# cosmetic limit for a real one: the adopter would need a package directory where a
-# single script is copied. The cap is waived here, at the site it constrains,
-# rather than raised globally in `pyproject.toml` for every module in the repo.
+# Delivered to adopters as one file by `racecar sync`, so the module-length cap is waived here.
 
 from __future__ import annotations
 
@@ -131,7 +109,7 @@ from dataclasses import dataclass, field
 from datetime import date as date_cls
 from hashlib import sha1, sha256
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any, NamedTuple, TypeGuard
 
 from lib.shared import _commits, _frontmatter, _markdown
 from lib.shared._constants import RELEASE_RE
@@ -158,9 +136,7 @@ def discover_brief_path() -> Path | None:
     """Return the conventional brief path ``docs/summary/$REPO.md`` or None.
 
     `$REPO` is resolved by `lib.shared._slug`, which tries the directory
-    basename and then `[project].name`. The second candidate is what lets this run
-    from a git worktree — a checkout whose directory is named after the branch is
-    still the same repository, and its brief did not move.
+    basename and then `[project].name`, so a git worktree resolves the same brief.
     """
     return discover_brief(find_repo_root())
 
@@ -184,12 +160,10 @@ HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 ENTITY_CASES = {"db_backed", "on_disk_managed", "content_tree", "none"}
 LIFECYCLE_VALUES = {"realized", "deprecated", "planned"}
 MUTABILITY_VALUES = {"read-only", "mutable"}
-# Whether a store's records were published by their source. Default private: R-08's
-# rule runs unless a brief says otherwise, per TRUST.md on closed-by-default.
+# Whether a store's records were published by their source. Default private.
 DISCLOSURE_VALUES = {"private", "public"}
 # R-07's planes, as a brief declares them. Required to carry `path_pattern` or
-# `count`, because those two keys describe a store and only the plane says whether
-# describing it is metadata (PRINCIPLES.md R-08).
+# `count` (PRINCIPLES.md R-08).
 PLANE_VALUES = {"taxonomy", "control", "data"}
 SURFACE_KINDS = {
     "http_routes",
@@ -213,8 +187,7 @@ def require_mapping(value: object, where: str, f: Findings) -> bool:
 def require_list(value: object, where: str, f: Findings) -> TypeGuard[list[object]]:
     """Assert `value` is a list; record an error at `where` and return False if not.
 
-    A TypeGuard, so the five `if not require_list(...): return` callers narrow on the
-    fall-through and can iterate the value they just proved is a list.
+    A TypeGuard, so callers narrow on the fall-through.
     """
     if not isinstance(value, list):
         f.error(f"frontmatter: {where} must be a list; got {type(value).__name__}")
@@ -225,9 +198,8 @@ def require_list(value: object, where: str, f: Findings) -> TypeGuard[list[objec
 def validate_generator(generator: object, f: Findings, role: str = "dossier") -> None:
     """Validate the frontmatter `generator` block.
 
-    The generated inventory carries no `version`: it is written by a delivered script,
-    which in an adopter cannot know racecar's version, and a value it cannot know is one
-    it would have to invent.
+    The generated inventory carries no `version`: a delivered script in an adopter
+    cannot know racecar's version.
     """
     if not require_mapping(generator, "generator", f):
         return
@@ -244,16 +216,13 @@ def validate_generator(generator: object, f: Findings, role: str = "dossier") ->
         f.error(
             f"frontmatter: generator.version must be semver 'X.Y.Z'; got {version!r}"
         )
-    # Shape only. This is racecar's version, not the brief'd repo's — see
-    # SPEC.md "from racecar's [project].version" — so there is nothing in an
-    # adopter's tree it could correctly be compared against.
+    # Shape only: racecar's version, not the brief'd repo's.
 
 
 def validate_target(target: object, f: Findings, role: str = "dossier") -> None:
     """Validate the frontmatter `target` block.
 
-    The generated inventory carries no `date`: a date makes every regeneration on a new
-    day a byte difference, and the byte comparison is the whole of its check.
+    The generated inventory carries no `date`, so regeneration is byte-stable.
     """
     if not require_mapping(target, "target", f):
         return
@@ -315,17 +284,12 @@ def _literal_prefix(pattern: str) -> str:
     return "/".join(parts)
 
 
-# One snapshot of what git carries, per repo root, per process. A checker runs once, so
-# a single listing is the whole answer, and one subprocess replaces one per question.
+# One snapshot of what git carries, per repo root, per process.
 def _tracked_files(repo_root: Path) -> frozenset[str] | None:
     """Every path git tracks in ``repo_root``, repo-relative posix; None if it cannot say.
 
-    THE one home in this file for "what does this repo commit". Every rule here that asks
-    whether something is part of the repo asks this and not the filesystem, because the
-    two disagree in both directions and the disagreement is not rare: a gitignored ledger
-    or a stale ``__pycache__`` exists for whoever ran the program and exists for nobody
-    else, while a file deleted from the worktree but still staged is committed and absent.
-    Gate scope is what is COMMITTED.
+    Every rule here that asks whether something is part of the repo asks this, not the
+    filesystem. Scope is what is committed.
     """
     out = git_ls(repo_root, "-z")
     if out is None:
@@ -336,16 +300,9 @@ def _tracked_files(repo_root: Path) -> frozenset[str] | None:
 def _git_tracks(repo_root: Path, prefix: str) -> bool | None:
     """Whether git tracks anything at or under ``prefix``; None when git cannot answer.
 
-    Tracked-ness, not existence on disk. A derived cache (``.data/``, ``.downloads/``)
-    exists in the working tree of anyone who has ever run the program and is tracked by
-    nobody — testing ``Path.exists()`` would read that as committed and call a
-    gitignored cache a defect in the repo. It is also the
-    right test for the other caller: what *ships* with a release is what git carries, so
-    a tree git does not track is not taxonomy either.
-
-    The three answers are distinct and the callers need all three. None means the
-    question could not be asked — no git on PATH, or not a working tree — and no caller
-    may infer anything from it.
+    Tracked-ness, not existence on disk: a gitignored cache (``.data/``) exists on disk
+    but is not committed. None means the question could not be asked (no git, or not a
+    working tree); callers infer nothing from it.
     """
     tracked = _tracked_files(repo_root)
     if tracked is None:
@@ -361,12 +318,8 @@ def _tracked_prefix(
 ) -> tuple[str | None, bool | None]:
     """``(literal prefix inside the checkout, whether git tracks anything under it)``.
 
-    ``(None, None)`` when there is nothing to resolve or the prefix lands OUTSIDE the
-    checkout. An absolute pattern (``/var/lib/<pkg>/<id>.json``) or one that walks up
-    out of it (``../store/<id>``) exists on this machine without belonging to this repo,
-    and ``repo_root / "/var/lib"`` is just ``/var/lib`` — so resolving without that
-    containment test would call an external store part of the checkout and send the
-    author looking for a file the repo does not have.
+    ``(None, None)`` when there is nothing to resolve or the prefix lands outside the
+    checkout (an absolute pattern, or one that walks up with ``..``).
     """
     if repo_root is None or not isinstance(pattern, str):
         return None, None
@@ -386,13 +339,9 @@ def _tracked_prefix(
 # ---------------------------------------------------------------------------
 #
 # One function per protected key, registered in ``_KEY_VERIFIERS`` below, all sharing
-# one signature so ``validate_entity_plane`` can walk them without knowing what any of
-# them does. Adding a protected key is a function plus a row; the orchestrator does not
-# change. Split by key, an absent verification is a
-# visibly empty function rather than an asymmetry nobody notices.
-#
-# A verifier CORROBORATES its key against the tree. It never rules on admissibility:
-# that is R-08's rule, it is key-agnostic, and the orchestrator applies it uniformly.
+# one signature so ``validate_entity_plane`` can walk them. Adding a protected key is a
+# function plus a row. A verifier corroborates its key against the tree; admissibility
+# (R-08) is applied by the orchestrator.
 
 
 def _verify_path_pattern(
@@ -400,18 +349,10 @@ def _verify_path_pattern(
 ) -> None:
     """Corroborate a ``path_pattern`` against what git carries.
 
-    Two readings of the same fact, opposite in meaning. On the **taxonomy** plane the
-    declaration says the tree lands at release from outside, so it ships — and what
-    ships is what git tracks; a path git does not carry contradicts the declaration
-    beside it. A **warning**, because taxonomy generated at build time or shipped inside
-    an installed package is tracked nowhere here and is a legitimate instance (R-06).
-
-    On the **data** plane a tracked tree means the store has been committed into the
-    checkout, which is a defect in the repo — reported on its own, separate from
-    whether the entry may carry the key at all.
-
-    Where git cannot answer, the declaration is untested. Inferring from silence would
-    put a finding on every adopter running the checker outside a working tree.
+    On the taxonomy plane, a path git does not carry contradicts the declaration: a
+    warning, since build-time or packaged taxonomy is tracked nowhere here. On the data
+    plane, a tracked tree means the store was committed into the checkout: reported on
+    its own. Where git cannot answer, nothing is reported.
     """
     pattern = entity.get("path_pattern")
     prefix, tracked = _tracked_prefix(pattern, repo_root)
@@ -442,15 +383,8 @@ def _verify_count(
     # pylint: disable=unused-argument
     """Corroborate a ``count`` against the entry that carries it.
 
-    Nothing in the tree corroborates a quantity: a number cannot be resolved the way a
-    path can, and a store that accumulates is not in the checkout to be counted. So
-    this verifies the two things the schema itself fixes — that a `lifecycle: planned`
-    entity says so rather than quoting a figure for a store that does not exist yet,
-    and that a numeric count is not negative.
-
-    ``repo_root`` is unused and stays in the signature: the registry calls every
-    verifier the same way, and a uniform signature is what lets the orchestrator stay
-    fixed while the set of keys grows.
+    Checks that a `lifecycle: planned` entity quotes no figure and that a numeric count
+    is not negative. ``repo_root`` is unused; the registry calls every verifier alike.
     """
     count = entity.get("count")
     if entity.get("lifecycle") == "planned" and count != "none on disk":
@@ -470,25 +404,21 @@ def _verify_inventory(
 ) -> None:
     """Shape of an entity's ``inventory``: one kind name. Its existence is checked later.
 
-    ``repo_root`` is unused and stays in the signature for the reason ``_verify_count``
-    gives: the registry calls every verifier the same way.
+    ``repo_root`` is unused; the registry calls every verifier alike.
     """
     del repo_root
     if not isinstance(entity.get("inventory"), str) or not entity["inventory"].strip():
         f.error(f"frontmatter: {where}.inventory must name one inventory kind")
 
 
-# The one home for "which keys describe a store rather than the program". Every check
-# that treats the pair as a set reads this; adding a key means a verifier above and a
-# row here, and nothing in the orchestrator moves.
+# The keys that describe a store rather than the program. Adding one means a verifier
+# above and a row here.
 _KEY_VERIFIERS: dict[
     str, Callable[[dict[str, Any], str, Findings, Path | None], None]
 ] = {
     "path_pattern": _verify_path_pattern,
     "count": _verify_count,
-    # Names the kind whose count the generated inventory carries, so it discloses what
-    # `count` does and is gated the same way. Whether the kind exists is checked where
-    # the kinds are known, beside the render.
+    # Names the kind whose count the generated inventory carries; gated like `count`.
     "inventory": _verify_inventory,
 }
 PROTECTED_KEYS: tuple[str, ...] = tuple(_KEY_VERIFIERS)
@@ -499,31 +429,9 @@ def validate_entity_plane(
 ) -> None:
     """Gate the store-describing keys on the declared plane (PRINCIPLES.md R-08).
 
-    ``path_pattern`` and ``count`` describe a tree the program operates on, and only the
-    **taxonomy** plane admits them. Taxonomy lands at release from outside and admits no
-    runtime writer, so its contents ship with the program and are the program's own shape.
-    Control and data both accumulate after the release — one by an administrator's act,
-    one by the system's own operation — so their contents describe the install or the
-    records' subjects, never the software. A count of data-plane records is an inventory
-    of someone's life; a count of control-plane rows is a fact about an operator's
-    deployment. Neither is admissible, and no real name or figure has to appear for the
-    disclosure to be complete, which is why content-blindness cannot catch it
-    (``docs-orchestrator/CONTENT_BLINDNESS.md``).
-
-    What survives on every plane is the entity itself: ``name``, ``case``, ``purpose`` and
-    ``notes`` are never gated here. "There is a ``FeatureFlag``, it gates rollout" is the
-    program's shape and stays sayable. Only how many there are, and where they sit, go.
-
-    Bound to the KEYS, not to ``case``. The spec documents the pair as content_tree-only,
-    but a brief that hangs them on ``on_disk_managed`` discloses exactly as much.
-
-    The plane is the write path, not the appearance and not the location. A taxonomy whose
-    membership is set by what the store holds is data-plane taxonomy and declares ``data``;
-    state that lands at release and admits no runtime writer is ``taxonomy`` however
-    data-like it looks. Location is checked only to sharpen the message, and it asks git
-    rather than the filesystem: a data-plane tree git TRACKS means the store has been
-    committed, which is a defect
-    in the repo rather than a licence to describe it.
+    ``path_pattern`` and ``count`` are admitted only on the taxonomy plane. ``name``,
+    ``case``, ``purpose`` and ``notes`` are never gated. Bound to the keys, not to
+    ``case``. A data-plane tree that git tracks is reported as a committed store.
     """
     plane = entity.get("plane")
     disclosure = entity.get("disclosure")
@@ -543,10 +451,7 @@ def validate_entity_plane(
     if not present:
         return
     if disclosure == "public":
-        # Exempt from the DISCLOSURE rule, not from the shape checks. Whoever
-        # published the records, a negative count is still invalid and a planned
-        # entity still has nothing on disk to count — those verify the entry, not
-        # what it discloses.
+        # Exempt from the disclosure rule, not from the shape checks.
         for key in present:
             _KEY_VERIFIERS[key](entity, where, f, repo_root)
         return
@@ -611,11 +516,7 @@ def validate_entity(
         )
     # Class-level only: no field tables, no per-case required keys beyond
     # name/case/purpose. `path_pattern`, `count`, `validator` are optional for
-    # content_tree entries (description, not requirement).
-    # Validated wherever it appears, not only on `content_tree`. Scoping an enum to
-    # one case means a typo on any other case passes silently; every closed set here is
-    # checked on presence. Which cases MAY carry it is a spec question; whether the
-    # value is a member is not.
+    # content_tree entries. Enums are validated wherever they appear.
     if "mutability" in entity and entity.get("mutability") not in MUTABILITY_VALUES:
         f.error(
             f"frontmatter: {where}.mutability must be one of "
@@ -656,8 +557,7 @@ def validate_relationships(relationships: object, f: Findings) -> None:
                 f"frontmatter: {where}.cardinality must be one of {sorted(CARDINALITY_VALUES)}; "
                 f"got {rel.get('cardinality')!r}"
             )
-        # owner_side and on_delete are OPTIONAL — only validate enum membership when present.
-        # on_delete is meaningful for DB FKs only; M:N and non-DB edges may omit it.
+        # owner_side and on_delete are optional; validate enum membership when present.
         if "on_delete" in rel and rel.get("on_delete") not in ON_DELETE_VALUES:
             f.error(
                 f"frontmatter: {where}.on_delete must be one of "
@@ -710,7 +610,6 @@ def _validate_surface_kind(kind: str, entries: list[str], f: Findings) -> None:
 def _report_unknown_kind(key: str, entries: object, f: Findings) -> None:
     """Flag a sub-key that is not a recognized surface kind (error if >5 entries)."""
     # §2.4 rule: any kind with >5 entries must be a recognized first-class key.
-    # Free-form sub-keys are allowed only at small size.
     count = len(entries) if isinstance(entries, list) else 0
     if count > 5:
         f.error(
@@ -756,52 +655,29 @@ def validate_external_paths(value: object, f: Findings) -> list[str]:
 # Inventory — the losslessness invariant
 # ---------------------------------------------------------------------------
 #
-# Everything above this line grades CONSTRUCTION: is the brief built the way the schema
-# says. A brief can pass all of it while describing a repo it has never seen, because
-# nothing above compares a declaration to the tree. What follows grades CONFORMANCE: for
-# each enumerable kind, does the set the brief declares equal the set the tree yields.
+# Everything above grades construction; what follows grades conformance: for each
+# enumerable kind, the set the brief declares must equal the set the tree yields.
+# A phantom is declared and not present; an omission is present and not declared.
 #
-# The two directions catch different defects and neither implies the other. A phantom —
-# declared, not present — is the brief asserting something false. An omission — present,
-# not declared — is the brief being lossy, which is the failure a reader cannot see,
-# since a list they cannot compare against a tree looks complete either way. Counting
-# catches neither: a kind that loses one member and gains a phantom keeps its count.
-#
-# The extractor is DECLARED, not executed. A kind names a glob and, optionally, a regex;
-# the checker walks the glob and applies the regex. It never runs a command out of a
-# document, and it holds no knowledge of any particular repo — which is what lets one
-# delivered stdlib script enforce this in a tree it has never seen (R-03: determinism
-# over heuristic, and R-01: the detector stays lower-entropy than what it watches).
+# The extractor is declared, not executed: a kind names a glob and, optionally, a
+# regex. The checker never runs a command from a document.
 
 INVENTORY_MATCH_VALUES = {"path", "pattern"}
 
-# `derivation: none — <reason>`, borrowed verbatim from the architecture tree's
-# `class: declared-only`. It says the oracle is not the tree, and it is REPORTED on
-# every run rather than accepted in silence, because an unchecked kind inside a
-# document claiming losslessness is precisely the professed rule R-02 forbids.
+# `derivation: none — <reason>`: the oracle is not the tree. Reported on every run.
 _DERIVATION_NONE_RE = re.compile(r"^none\s*[—-]\s*\S")
 
 # `members_from: external_surface.cli_verbs[].verb` — one list, one scalar key from
-# each of its entries. Deliberately the smallest grammar that reaches every list a
-# brief already carries: the inventory must not become a second home for a member list
-# the frontmatter states elsewhere (P-02).
+# each of its entries.
 _MEMBERS_FROM_RE = re.compile(r"^([A-Za-z_][\w.]*)\[\]\.([A-Za-z_]\w*)$")
 
 
 def _glob_paths(repo_root: Path, expr: object, where: str, f: Findings) -> list[Path]:
-    """Every COMMITTED path under ``repo_root`` matching ``expr``, sorted.
+    """Every committed path under ``repo_root`` matching ``expr``, sorted.
 
-    Matching is ``pathlib`` globbing, so the pattern in a brief means what the Python
-    docs say it means rather than what a pathspec dialect would. Scope is git's: a
-    yielded member is one the repo commits, so a build artifact, a local cache or a
-    stray ``__pycache__`` never becomes an omission the author is asked to declare.
-    Where git cannot answer — no git, not a working tree — the filter abstains and every
-    match is kept, because inferring from silence would shrink the inventory in exactly
-    the case where nothing corroborates it.
-
-    An absolute pattern or one walking up out of the checkout is refused rather than
-    resolved: ``repo_root / "/etc"`` is ``/etc``, and a brief that inventories a tree
-    outside its own repo is describing a machine, not a program.
+    Matching is ``pathlib`` globbing; scope is what git tracks. Where git cannot answer,
+    every match is kept. An absolute pattern or one walking up out of the checkout is
+    refused.
     """
     if not isinstance(expr, str) or not expr.strip():
         f.error(f"frontmatter: {where}.glob must be a non-empty string; got {expr!r}")
@@ -862,8 +738,7 @@ def _ids_from_paths(
 ) -> list[tuple[str, str, int]]:
     """``match: path`` — the glob's own matches are the members.
 
-    Returns ``(id, repo-relative file, line)``. The line is 1: the file IS the member,
-    so the location that makes the finding actionable is the file itself.
+    Returns ``(id, repo-relative file, line)``; the line is 1.
     """
     out: list[tuple[str, str, int]] = []
     template = source.get("id_format")
@@ -885,10 +760,7 @@ def _ids_from_pattern(
     """``match: pattern`` — a line-anchored regex over the glob's matches yields members.
 
     The regex names the member: either through a group called ``id``, or through named
-    groups an ``id_format`` template composes with the path-derived fields. Line-anchored
-    on purpose — a whole-file regex would need the author to reason about where one match
-    ends, and a member that cannot be pointed at on one line cannot be reported at
-    ``file:line`` either.
+    groups an ``id_format`` template composes with the path-derived fields.
     """
     raw = source.get("pattern")
     if not isinstance(raw, str) or not raw:
@@ -954,10 +826,8 @@ def resolve_members_from(
 ) -> list[str]:
     """Read a member list out of the frontmatter itself, per ``members_from``.
 
-    The inventory says WHICH sets must be complete; it is not a second place to write
-    them down. Where the frontmatter already carries the list — ``external_surface``
-    ``cli_verbs``, ``scripts``, ``entities`` — the inventory points at it, so the check
-    grades the list the recipient actually reads (P-02).
+    Where the frontmatter already carries the list (``external_surface`` ``cli_verbs``,
+    ``scripts``, ``entities``), the inventory points at it.
     """
     if not isinstance(ref, str):
         f.error(f"frontmatter: {where}.members_from must be a string; got {ref!r}")
@@ -1033,10 +903,7 @@ def _kind_sources(
 ) -> list[object] | None:
     """The source list for one kind, or None when the kind is declared-only.
 
-    A kind with no extractor is admissible and is a warning, never silence. The tree
-    genuinely cannot yield some sets — a CLI verb assembled by argparse at import time
-    is not on any line of any committed file — and pretending otherwise would push the
-    author into a regex that half-works, which is worse than a stated abstention (R-06).
+    A kind with no extractor is admissible and reported as a warning.
     """
     if "sources" in entry:
         sources = entry.get("sources")
@@ -1114,10 +981,7 @@ def check_inventory(
 ) -> None:
     """Hold every declared inventory kind to the tree, in both directions.
 
-    Required, and its absence is an error rather than a skip. A brief with no inventory
-    makes no checkable claim about what it left out, and the recipient — who holds the
-    file and no repo — cannot tell a complete list from a partial one by reading it.
-    That is the same asymmetry the version stamp exists for.
+    Required: a missing inventory is an error.
     """
     brief_name = brief_path.name
     if "inventory" not in data:
@@ -1178,30 +1042,14 @@ def check_frontmatter_paths(
     declared_external: list[str],
     f: Findings,
 ) -> None:
-    """Resolve the paths the FRONTMATTER names, and report an exemption that has expired.
+    """Resolve the paths the frontmatter names, and report an exemption that has expired.
 
-    ``check_repo_paths`` reads the body only; this resolves the frontmatter — the half a
-    recipient's LLM parses first and quotes most literally. Two rules, both cheap:
+    * ``external_surface.scripts[].path`` is resolved exactly as a repo-relative path.
+      Uncommitted and undeclared in ``external_paths`` is a warning.
+    * An ``external_paths`` entry the repo commits is a warning: it exempts nothing.
 
-    * ``external_surface.scripts[].path`` is spec'd as a repo-relative path, so it is
-      resolved exactly rather than by suffix. Uncommitted and undeclared is a warning,
-      for the same reason the body rule is one: a brief legitimately names a script in a
-      generated tree, and ``external_paths`` is where that is said out loud (R-06).
-    * An ``external_paths`` entry the repo DOES commit is a warning in the other
-      direction. The list exempts paths the repo does not have; an entry the repo now
-      has is exempting nothing, and its comment — the only thing saying why it was ever
-      there — has quietly become false.
-
-    **Both rules ask git, never the filesystem**: a gitignored file is on the author's
-    disk and in nobody's checkout, and a stale ``__pycache__`` keeps on disk a
-    directory the repo does not have. Gate scope is what is COMMITTED, the same rule
-    ``_git_tracks`` applies one rule up, and a warning that fires on the author's
-    working tree is a warning every reader learns to skip. Where git cannot answer, both
-    rules abstain rather than guess.
-
-    Reads the brief itself for line numbers rather than taking them as a sixth
-    parameter: a finding that cannot say WHERE is not actionable, and one re-read of a
-    file already in the node cache is not worth an argument list nobody can remember.
+    Both rules ask git, never the filesystem, and abstain where git cannot answer.
+    Reads the brief itself for line numbers.
     """
     brief_name = brief_path.name
     try:
@@ -1237,19 +1085,13 @@ def check_frontmatter_paths(
 # The generated inventory — a third bundle member no person edits
 # ---------------------------------------------------------------------------
 #
-# The member comparison above grades one key per member, the id. Everything a brief puts
-# beside it — a verb's module, its flags, a script's purpose, a kind's count — has a
-# home in the tree, so rather than a second comparison per value there is a file
-# written from those homes: `--apply` renders `<REPO>-INVENTORY.md` from the
-# dossier's `inventory` declarations, and the default run renders it again in memory and
-# fails when the committed bytes differ. Generating and checking share the extractor above,
-# so they cannot disagree about what a kind yields.
+# `--apply` renders `<REPO>-INVENTORY.md` from the dossier's `inventory` declarations;
+# the default run renders it in memory and fails when the committed bytes differ.
+# Generating and checking share the extractor above.
 #
-# The generator READS and never runs the repo's code (llm-summary/SPEC.md). A column is
-# one of three sources and nothing else: a key of the matched JSON Lines row, the first
-# docstring line of the member's file, or the `summary:` the lexicon node for a CLI verb
-# declares. Usage text has no committed home: `--help` is its one home, and reading it
-# means running the code.
+# The generator reads and never runs the repo's code (llm-summary/SPEC.md). A column is
+# one of three sources: a key of the matched JSON Lines row, the first docstring line of
+# the member's file, or the `summary:` the lexicon node for a CLI verb declares.
 
 INVENTORY_SUFFIX = "-INVENTORY.md"
 REGENERATE = "python3 .racecar/scripts/check_brief.py --apply"
@@ -1339,20 +1181,40 @@ def _first_doc_line(path: Path) -> str:
     return "(no leading comment)"
 
 
-def _lexicon_summary(repo_root: Path, member: str) -> str:
+class _Lexicon(NamedTuple):
+    """The delivered `lib.lexicon` module and the repo's lexicon it read, read once per render."""
+
+    module: Any
+    corpora: Any
+
+
+def _asks_lexicon(inventory: object) -> bool:
+    """Whether any declared kind has a `{lexicon: ...}` column."""
+    entries = inventory if isinstance(inventory, list) else []
+    return any(
+        isinstance(column, dict) and "lexicon" in column
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("columns"), list)
+        for column in entry["columns"]
+    )
+
+
+def _read_lexicon(repo_root: Path) -> _Lexicon:
+    """Read the repo's lexicon, once for a whole render, and hand it to every row."""
+    # Imported lazily: only a kind with a lexicon column needs the lexicon's import chain.
+    module = importlib.import_module("lib.lexicon")
+    return _Lexicon(module, module.lexicon_corpora(repo_root))
+
+
+def _lexicon_summary(lex: _Lexicon, repo_root: Path, member: str) -> str:
     """The `summary:` of the lexicon node for a `python -m <module> <verb>` member.
 
-    The verb-to-node mapping belongs to the delivered `lib.lexicon`, so it is asked rather
-    than re-derived here: the root package's verbs sit at the top of the corpus, and a
-    dotted module is the directories its node nests in.
+    The verb-to-node mapping is asked of the delivered `lib.lexicon`.
     """
     parts = member.split()
     if len(parts) != 4 or parts[:2] != ["python", "-m"]:
         return f"(not a `python -m <module> <verb>` member: {member})"
-    # Loaded only when a kind asks for a lexicon column: the lexicon's import chain reaches
-    # other delivered checkers, and a bundle that declares no such column needs none of it.
-    lexicon = importlib.import_module("lib.lexicon")
-    corpora = lexicon.lexicon_corpora(repo_root)
+    lexicon, corpora = lex
     if not corpora.entries:
         return f"(no lexicon at `{corpora.own.relative_to(repo_root).as_posix()}`)"
     module, verb = parts[2], parts[3]
@@ -1367,16 +1229,24 @@ def _lexicon_summary(repo_root: Path, member: str) -> str:
 
 
 def _cell(
-    spec: tuple[str, str], repo_root: Path, member: str, located: tuple[str, int]
+    spec: tuple[str, str],
+    repo_root: Path,
+    member: str,
+    located: tuple[str, int],
+    lexicon: _Lexicon | None,
 ) -> str:
-    """One column's value for one member, read from the home the column names."""
+    """One column's value for one member, read from the home the column names.
+
+    `lexicon` is the lexicon the render read; it is None only when no kind asks for it.
+    """
     source, name = spec
     path = repo_root / located[0]
     if source == "key":
         return _row_value(path, located[1], name)
     if source == "docstring":
         return _first_doc_line(path)
-    return _lexicon_summary(repo_root, member)
+    assert lexicon is not None, "a lexicon column implies render_inventory read it"
+    return _lexicon_summary(lexicon, repo_root, member)
 
 
 def _kind_columns(
@@ -1399,7 +1269,11 @@ def _source_globs(sources: list[object]) -> str:
 
 
 def _render_kind(
-    entry: dict[str, Any], repo_root: Path, where: str, f: Findings
+    entry: dict[str, Any],
+    repo_root: Path,
+    where: str,
+    f: Findings,
+    lexicon: _Lexicon | None = None,
 ) -> tuple[list[str], str] | None:
     """One kind's section and its `## Counts` row; None when the kind is declared-only."""
     kind = str(entry.get("kind")).strip()
@@ -1444,7 +1318,10 @@ def _render_kind(
         src_file, src_line = yielded[member]
         cells = [
             _cell_text(member),
-            *(_cell(spec, repo_root, member, (src_file, src_line)) for spec in columns),
+            *(
+                _cell(spec, repo_root, member, (src_file, src_line), lexicon)
+                for spec in columns
+            ),
             f"`{src_file}:{src_line}`",
         ]
         lines.append("| " + " | ".join(cells) + " |")
@@ -1498,12 +1375,9 @@ def render_inventory(
 ) -> str:
     """Render the inventory member from the dossier's declarations and the tree.
 
-    Deterministic, so a second run writes the same bytes (P-05): sections follow the
-    dossier's declaration order, rows sort by member, and nothing dated is written. A
-    `target.date` would make every run on a new day a byte difference, and a delivered
-    script in an adopter cannot know racecar's version, so neither is carried. The version
-    is the version home's at generation, and the runbook's stamp rewrite moves it with the
-    other members' stamps.
+    Deterministic (P-05): sections follow the dossier's declaration order, rows sort by
+    member, and nothing dated is written. The version is the version home's at
+    generation; the runbook's stamp rewrite moves it with the other members' stamps.
     """
     _LINES_CACHE.clear()  # one render reads each file once, and never a previous render's copy
     raw_target = data.get("target")
@@ -1518,13 +1392,14 @@ def render_inventory(
     declared_only: list[str] = []
     kinds: set[str] = set()
     inventory = data.get("inventory")
+    lexicon = _read_lexicon(repo_root) if _asks_lexicon(inventory) else None
     for i, entry in enumerate(inventory if isinstance(inventory, list) else []):
         where = f"inventory[{i}]"
         if not isinstance(entry, dict) or not str(entry.get("kind") or "").strip():
             f.error(f"frontmatter: {where} must be a mapping with a non-empty `kind`")
             continue
         kinds.add(str(entry["kind"]).strip())
-        rendered = _render_kind(entry, repo_root, where, f)
+        rendered = _render_kind(entry, repo_root, where, f, lexicon)
         if rendered is None:
             declared_only.append(
                 f"| {entry['kind']} | {_cell_text(entry.get('derivation'))} |"
@@ -1540,8 +1415,7 @@ def render_inventory(
         "",
         f"# {repo} — Knowledge Package ({position} of {len(bundle)}: the inventory)",
         "",
-        # The version is stated once, in `target.version`: the runbook's stamp rewrite
-        # moves that line and no other, so a second copy here would go stale on every bump.
+        # The version is stated once, in `target.version`, the line the stamp rewrite moves.
         "Every set the dossier declares, enumerated from the tree.",
         "",
         "## Counts",
@@ -1637,12 +1511,8 @@ def _bundle_dossier(brief_path: Path) -> tuple[Path, dict[str, Any], list[str]] 
     return None
 
 
-# A bundle member's KIND, and the whole of what distinguishes the two schemas below.
-# `dossier` carries the enumerations and the losslessness invariant; `summary` carries
-# synthesis and not one enumerated list. Splitting by kind is what keeps the pair clear
-# of P-02: they share no facts, so neither is a second home for the other. Default
-# `dossier`, because a single-file brief IS the complete one, and a brief without the
-# key is that.
+# A bundle member's kind. `dossier` carries the enumerations and the inventory; `summary`
+# carries synthesis and no enumerated list. Default `dossier`: a single-file brief is one.
 ROLE_VALUES = {"dossier", "summary", "inventory"}
 
 
@@ -1659,16 +1529,11 @@ def validate_frontmatter(
 ) -> dict[str, Any] | None:
     """Parse and validate the YAML frontmatter; return it as a dict, or None.
 
-    ``repo_root`` is optional so a caller validating frontmatter in isolation still
-    works; it only sharpens the R-08 message when a data-plane tree turns out to sit
-    inside the checkout.
+    ``repo_root`` is optional; it only sharpens the R-08 message.
 
-    Two schemas, selected by ``role``. Everything a bundle needs to be *identified* —
-    generator, target, bundle, the version stamp — is required of both members, because
-    a reader holding one file must be able to tell which system and which revision it
-    describes. Everything that ENUMERATES is required of the dossier and forbidden on
-    the summary: an ``entities`` block or an ``inventory`` on a summary would put the
-    same member list in two files, which is the exact defect the split exists to avoid.
+    Two schemas, selected by ``role``. Identification (generator, target, bundle, the
+    version stamp) is required of both members. Enumeration (``entities``,
+    ``inventory``) is required of the dossier and forbidden on the summary.
     """
     try:
         data = _frontmatter.mapping(frontmatter_text)
@@ -1726,16 +1591,14 @@ def validate_frontmatter(
             _refuse_enumerated_surface(data, f)
     if "external_paths" in data:
         validate_external_paths(data["external_paths"], f)
-    # `internal_contracts` and `configuration` are spec'd as body-only (markdown
-    # bullets in §2.5 and §2.6); a frontmatter key by those names is silently
-    # accepted but not validated. Body-heading presence is enforced separately.
+    # `internal_contracts` and `configuration` are body-only (§2.5 and §2.6); a
+    # frontmatter key by those names is accepted but not validated.
     return data
 
 
 # The surface kinds a committed file enumerates. On a bundle with a generated inventory
-# they are declared as inventory kinds and generated, so a hand-written list here is the
-# copy that goes stale (P-02); `library_exports`, `webhooks` and `signals` stay, because
-# no committed file lists them line by line.
+# they are generated, so a hand-written list is refused. `library_exports`, `webhooks`
+# and `signals` stay: no committed file lists them line by line.
 GENERATED_SURFACE_KINDS = ("cli_verbs", "scripts", "http_routes", "mcp_tools")
 
 
@@ -1891,9 +1754,7 @@ def check_confidence(body: str, f: Findings) -> None:
 # Repo-path resolution
 # ---------------------------------------------------------------------------
 
-# A backticked span is treated as a repo path only when it is unambiguously
-# one. Everything below is deliberately conservative: the cost of a false
-# positive here is a reader learning to ignore the check.
+# A backticked span is treated as a repo path only when it is unambiguously one.
 _CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
 _PATH_SUFFIXES = (
     ".md",
@@ -1940,37 +1801,22 @@ def _path_candidates(body: str) -> list[tuple[int, str]]:
 def _under_hidden(token: str) -> bool:
     """Whether any segment of `token` starts with a dot, and so is outside the search.
 
-    `repo_files` uses `glob`, which will not match a leading dot -- deliberately, so a
-    checker never grades `.venv` or an agent worktree under `.claude`. The cost is that a
-    real path under a dot-directory reads as absent, and the warning has to say so rather
-    than assert the file is missing.
+    `repo_files` uses `glob`, which does not match a leading dot, so a path under a
+    dot-directory reads as absent.
     """
     return any(part.startswith(".") for part in token.split("/"))
 
 
-# One walk of what the filesystem carries, per repo root, per process -- the same
-# reasoning as `_TRACKED_CACHE` above, applied here because `_repo_path_suffixes` is
-# called once per bundle member (`validate_member` -> `check_repo_paths`) and the repo
-# does not change between members in one run. Unmemoized it would walk the whole tree
-# again for every member. Safe to share the same `set` object across calls: every
-# caller only reads it (`|`, `in`), never mutates it in place.
+# One walk of the filesystem per repo root, per process; callers only read the set.
 _SUFFIXES_CACHE: dict[str, set[str]] = {}
 
 
 def _repo_path_suffixes(repo_root: Path) -> set[str]:
     """Every trailing path fragment of every file and directory in the repo.
 
-    A brief names fragments, not root-relative paths — ``host/api.py`` for
-    ``src/racecar/host/api.py``, ``PRINCIPLES.md`` for the one under
-    ``architecture/``. Matching on suffixes is what makes the check agree with
-    how briefs are actually written.
-
-    The filesystem, deliberately, where the frontmatter rules ask git. They are
-    different questions. There, "is this committed" decides in both directions and a
-    gitignored file must read as absent. Here the set only decides whether to STAY
-    SILENT, so a wider set produces fewer false warnings and a git-scoped one would newly
-    accuse a brief of naming a path that is merely gitignored. Consistency between the
-    two would be consistency in the wrong direction.
+    A brief names fragments (``host/api.py`` for ``src/racecar/host/api.py``), so matching
+    is on suffixes. Uses the filesystem, not git: the set only decides whether to stay
+    silent, so a wider set means fewer false warnings.
     """
     key = str(repo_root)
     cached = _SUFFIXES_CACHE.get(key)
@@ -1993,18 +1839,8 @@ def check_repo_paths(
 ) -> None:
     """Warn on any backticked repo path in the brief that matches nothing on disk.
 
-    Surfaced, never gated. A brief legitimately names paths that are not in its
-    own repo — an adopter's tree, a generated server, a deleted file cited
-    beside the commit that removed it — so an unresolvable path is not always a
-    defect. That is the advisory case in ``architecture/PRINCIPLES.md`` R-06:
-    detect and surface where the forbidden state has a legitimate instance,
-    gate only where it never does.
-
-    The legitimate instances are declared once, in the frontmatter's
-    ``external_paths``, rather than guessed at here. Declaring beats hiding for
-    the reason ``architecture/R10-trust/README.md`` gives about omissions: a declared
-    exemption is visible, reviewable, and attributable to a decision, while a
-    heuristic that silently swallows the same paths is none of those.
+    A warning, never an error (R-06): a brief may name paths outside its repo. Those are
+    declared in the frontmatter's ``external_paths``.
     """
     candidates = _path_candidates(body)
     if not candidates:
@@ -2015,11 +1851,7 @@ def check_repo_paths(
         if token in seen or token in known:
             continue
         seen.add(token)
-        # The message states what was SEARCHED, not what exists. `repo_files` skips
-        # hidden directories, so a path under one is invisible here whether or not it
-        # is on disk. A warning that names a cause the reader can check is a warning
-        # they can act on; "does not exist" would send them looking for a path that is
-        # sitting right there.
+        # The message states what was searched: `repo_files` skips hidden directories.
         hidden = " (hidden paths are not searched)" if _under_hidden(token) else ""
         f.warning(
             f"body:{lineno}: names `{token}`, which nothing in the searched tree "
@@ -2032,11 +1864,9 @@ def check_repo_paths(
 # Dotted names in prose
 # ---------------------------------------------------------------------------
 #
-# A module path is the one class of value a brief states in prose, and the body path rule
-# skips it: a backticked span with no `/` is an identifier to that rule. A span
-# whose first segment is a package under `src/` is resolved here instead — to a module, or
-# to a top-level name in one — and one that resolves to neither is a warning, never an
-# error, for the reason the path rule gives (R-06).
+# A backticked span with no `/` whose first segment is a package under `src/` is
+# resolved here, to a module or to a top-level name in one. One that resolves to
+# neither is a warning.
 
 _DOTTED_RE = re.compile(
     r"^(?P<mod>[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)(?:\.\*)?(?::(?P<attr>[A-Za-z_]\w*))?$"
@@ -2144,24 +1974,16 @@ def check_bundle_membership(
 # Section review records — which prose a change may have made false
 # ---------------------------------------------------------------------------
 #
-# An authored member's prose is synthesis, and nothing checks that it is right. What can be
-# checked is narrower and deterministic: which sections describe files that changed since
-# the section was last read. Each prose-carrying H2 and H3 carries one comment line under
-# its heading, a YAML flow mapping naming the version at its last review and git's object
-# id, abbreviated, for every file or directory it describes:
+# Each prose-carrying H2 and H3 of an authored member carries one comment line under its
+# heading, a YAML flow mapping naming the version at its last review and git's object id,
+# abbreviated, for every file or directory it describes:
 #
 #     ### The delivered checkers
 #     <!-- {version: "0.164.0", sources: {"scripts/check_brief.py": "0a1b2c3d4e5f"}} -->
 #
 # `--stale` recomputes each id from the working tree and lists the sections whose ids
-# moved, with the `git diff` to read; the review itself is a person's, or a model's with a
-# person accepting its edits (R-03), and `--reviewed` records it. Object ids and not the
-# version: a section reviewed on a branch records the base version, and one reviewed twice
-# between two bumps keeps the same version, so a version cannot say what was read. An id
-# says what the section was checked against, and survives a replay that preserves trees.
-#
-# A stale section is a WARNING. A changed source often leaves the prose true, so the state
-# has legitimate instances, which earns an advisory finding and not a gate (R-06).
+# moved, with the `git diff` to read; `--reviewed` records a review. A stale section is a
+# warning.
 
 _SECTION_COMMENT_RE = re.compile(r"^<!--\s*(\{.*\})\s*-->\s*$")
 _OBJECT_ID_RE = re.compile(r"^[0-9a-f]{12}$")
@@ -2219,8 +2041,7 @@ def read_sections(text: str, where: str, f: Findings) -> list[Section]:
     """Every H2 and H3 of a member, with the review record each one carries.
 
     Prose-carrying means text before the next heading of any depth, other than the
-    comment itself, a blank line, or an `N/A — ` stub. `## Confidence` records no review:
-    it is the author's own doubt about the rest, not a description of any file.
+    comment itself, a blank line, or an `N/A — ` stub. `## Confidence` records no review.
     """
     lines = text.splitlines()
     heads = _markdown.parse(text).headings()
@@ -2261,10 +2082,9 @@ def check_sections(
 ) -> None:
     """Hold an authored member's section review records to their construction rules.
 
-    With none, the member keeps the other checks plus one warning asking for them: the
-    checker ships to every adopter's existing brief. With any, every prose-carrying H2 and
-    H3 must carry one, every source must be committed, and ``target.version`` must be the
-    oldest section's version -- the file was last read, as a whole, no later than that.
+    With none, the member gets one warning asking for them. With any, every
+    prose-carrying H2 and H3 must carry one, every source must be committed, and
+    ``target.version`` must be the oldest section's version.
     """
     name = brief_path.name
     sections = read_sections(text, name, f)
@@ -2319,11 +2139,9 @@ def _file_mode(path: Path) -> bytes:
 
 
 def _tree_id(repo_root: Path, rel: str, tracked: frozenset[str]) -> str | None:
-    """git's tree id for ``rel`` over the TRACKED files under it, from working-tree bytes.
+    """git's tree id for ``rel`` over the tracked files under it, from working-tree bytes.
 
-    Tracked only, so it equals ``git rev-parse HEAD:<rel>`` once the working tree is
-    committed; `tree_sha` in `lib.lexicon` hashes everything on disk, which is right for a
-    delivered corpus and wrong for a directory holding caches git ignores. None when
+    Equals ``git rev-parse HEAD:<rel>`` once the working tree is committed. None when
     nothing under ``rel`` is tracked.
     """
     head = rel.rstrip("/") + "/"
@@ -2468,8 +2286,7 @@ def record_review(target: str, f: Findings) -> int:
 
     Rewrites that section's comment line with the current version and object ids, then
     recomputes the member's ``target.version`` as the oldest section's. The comment must
-    exist: which files a section describes is the author's statement, and this records
-    only that the section was read against them.
+    already exist.
     """
     member, _, raw_line = target.rpartition(":")
     path = Path(member)
@@ -2512,35 +2329,12 @@ def record_review(target: str, f: Findings) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Handoff challenge — the other axis, and the one this script cannot gate
+# Handoff challenge
 # ---------------------------------------------------------------------------
 #
-# Completeness answers "was the fact in the document". It does not answer "did the
-# reader attend to it", and until both are answered no failure of a brief's recipient is
-# attributable: an answer that misses a fact is indistinguishable from a brief that
-# omitted it. The invariant above closes the first door only.
-#
-# racecar already owns an instrument for the second door, for a different artifact.
-# `hooks/session_load_standards.py` plants a content-derived `Load token:` and
-# `doctor/SKILL.md` challenges the model to produce it FROM CONTEXT ONLY. It works
-# because of a property the brief does not have: a VERIFIER holding the answer
-# independently of the party being tested — `doctor.py` recomputes the hash from the
-# bytes on disk. A token printed INSIDE the brief has no such verifier. The recipient is
-# both the tested party and the only holder of the file, so echoing a string from the
-# frontmatter proves the top of the file is in context and nothing about the body; a
-# token they would have to COMPUTE is a sha256 no language model can do.
-#
-# What transfers is the SHAPE, not the token: put the verifier back beside the artifact.
-# These probes are derived from the brief's own body by this script, printed to the
-# AUTHOR, and never written into the file. The author asks them at handoff and holds the
-# answers. Deterministic, so a re-run reproduces them; body-anchored, so the answers are
-# not in the frontmatter a truncating host keeps; exactly gradeable, so no model sits in
-# the loop (R-03).
-#
-# It reports and never gates: this script runs in the author's repo before handoff, and
-# the reader is in another chat on another machine with no channel back. A check cannot
-# grade an event it cannot observe, and pretending otherwise would be the professed rule
-# R-02 forbids, inside the document that argues against it.
+# Probes derived from the brief's own body, printed to the author and never written into
+# the file. The author asks them at handoff and holds the answers. Deterministic and
+# body-anchored. Reports only; never fails the run.
 
 
 def _last_h3(body: str) -> str | None:
@@ -2562,10 +2356,8 @@ def _counts_rows(body: str) -> int:
 def _challenge_member(brief_path: Path) -> list[str]:
     """The probe lines for one bundle member, answers included.
 
-    Four questions, three of them anchored past the middle of the file so a partial read
-    fails at least one. All four are STRUCTURAL rather than section-specific, because the
-    two roles are organised differently — a probe naming ``§2. Implementation`` returns 0
-    on a summary, which is a degenerate answer masquerading as a real one.
+    Four structural questions, three anchored past the middle of the file so a partial
+    read fails at least one.
     """
     text = brief_path.read_text(encoding="utf-8")
     _, body = _frontmatter.split(text)
@@ -2575,8 +2367,7 @@ def _challenge_member(brief_path: Path) -> list[str]:
     token = sha256(text.encode("utf-8")).hexdigest()[:12]
     fourth = f"  4. How many bullets follow '**Least confident**'? -> {doubts}"
     if member_role(_frontmatter.parse(text)[0] or None) == "inventory":
-        # The generated member has no Confidence section; the rows of its Counts table
-        # are the structural count it does carry.
+        # The generated member has no Confidence section; count its Counts table rows.
         fourth = f"  4. How many kinds does '## Counts' list? -> {_counts_rows(body)}"
     return [
         f"challenge: {brief_path.name}  token {token}",
@@ -2590,18 +2381,12 @@ def _challenge_member(brief_path: Path) -> list[str]:
 
 
 def challenge(brief_path: Path) -> int:
-    """Print handoff probes for EVERY bundle member, for the AUTHOR to hold.
+    """Print handoff probes for every bundle member, for the author to hold.
 
-    Per member, because the read axis is about the bundle: a recipient who attached only
-    one file will answer that file's probes and fail the other's, which is precisely the
-    failure worth catching and the one a single-file probe set cannot see.
-
-    Each member's token is artifact IDENTITY — which revision does the recipient hold —
-    and is deliberately not offered as evidence of reading, because a string the reader
-    can copy proves only that they can copy it.
+    Each member's token identifies the revision the recipient holds; it is not evidence
+    of reading.
     """
-    # The stale sections first: prose the author has not re-read since its sources moved
-    # is the part of the file they are least entitled to hand over unexamined.
+    # Stale sections first.
     repo_root = find_repo_root(brief_path.resolve().parent)
     for member in _authored_members(brief_path):
         for line in stale_lines(member, repo_root):
@@ -2671,8 +2456,7 @@ def validate_member(brief_path: Path, f: Findings, is_entry: bool) -> list[str]:
     """Validate one bundle member; return the ``bundle`` list it declares.
 
     ``is_entry`` marks the file the caller named or discovery found. Only it checks
-    bundle membership against the directory — asking every member the same question
-    would report one orphan once per member.
+    bundle membership against the directory.
     """
     text = brief_path.read_text(encoding="utf-8")
     frontmatter_text, body = _frontmatter.split(text)
@@ -2682,7 +2466,7 @@ def validate_member(brief_path: Path, f: Findings, is_entry: bool) -> list[str]:
             f"frontmatter: no YAML frontmatter block found at top of {brief_path} "
             f"(expected '---' fences before the H1)"
         )
-        # Still attempt body checks against the entire text so users see all drift.
+        # Still attempt body checks against the entire text.
         check_required_headings(text, f)
         check_confidence(text, f)
         return []
@@ -2691,15 +2475,12 @@ def validate_member(brief_path: Path, f: Findings, is_entry: bool) -> list[str]:
     data = validate_frontmatter(frontmatter_text, f, repo_root)
     role = member_role(data)
     if role == "inventory":
-        # Generated: its body is the tree's, so it is graded by the byte comparison the
-        # dossier runs, not by the rules for prose a person wrote.
+        # Generated: graded by the byte comparison the dossier runs.
         if data is not None:
             check_version_stamp(data, repo_root, f)
         return validate_bundle(data["bundle"], f) if data and "bundle" in data else []
     if role == "dossier":
-        # The §N.M spine is the dossier's shape. A summary is organised by subsystem and
-        # by question, so imposing this heading set on it would be imposing the dossier's
-        # structure on the document written to escape it.
+        # The §N.M spine is the dossier's shape; a summary is not held to it.
         check_required_headings(body, f)
     check_confidence(body, f)
     external_paths = (
@@ -2740,11 +2521,9 @@ def validate_member(brief_path: Path, f: Findings, is_entry: bool) -> list[str]:
                 f"(llm-summary/SPEC.md, 'Three documents, split by writer')."
             )
         elif inventory_member(bundle) is None and not _records_reviews(text):
-            # A summary of a two-file bundle: its stamp still rides with the version
-            # home. Beside a generated inventory an authored stamp is not compared at
-            # all -- it says when a person last read the file, and a bump moving it
-            # would assert a review that did not happen. Nor is one whose
-            # sections record their reviews: its stamp is the oldest of them.
+            # A summary of a two-file bundle: its stamp rides with the version home.
+            # Not compared beside a generated inventory, nor when its sections record
+            # reviews (its stamp is then the oldest of them).
             check_version_stamp(data, repo_root, f)
     return bundle
 
@@ -2752,15 +2531,9 @@ def validate_member(brief_path: Path, f: Findings, is_entry: bool) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     """Validate every member of the bundle reached from ``docs/summary/<REPO>.md``.
 
-    The unit is the BUNDLE, not the file. A two-member bundle splits the enumerations
-    into the dossier and the synthesis into the summary, and grading only the file the
-    caller happened to name would leave the other ungraded — including, in the common
-    case, the one carrying the losslessness invariant. ``bundle:`` already names the
-    files a recipient must be handed together; this makes that list load-bearing.
+    The unit is the bundle named by ``bundle:``, not the file.
     """
-    # One scope for the whole run, owned by the entrant, and the scope is what bounds
-    # it -- this checker reads and never writes, so every question has one answer for
-    # one run.
+    # One read-only scope for the whole run.
     with git_scope():
         args = parse_args(argv if argv is not None else sys.argv[1:])
         f = Findings()
@@ -2775,8 +2548,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             discovered = discover_brief_path()
             if discovered is None:
-                # Every candidate, not just the first: naming one of two is what sends a
-                # reader looking for a file the repo was never going to have.
+                # Every candidate, not just the first.
                 expected = " or ".join(
                     str(c) for c in brief_candidates(find_repo_root())
                 )
@@ -2784,7 +2556,7 @@ def main(argv: list[str] | None = None) -> int:
                 return emit(f, "check_brief")
             brief_path = discovered
 
-        # Each mode reads the bundle and does one thing; a mode is chosen, never combined.
+        # Each mode does one thing; modes are never combined.
         modes: dict[str, Callable[[Path, Findings], int]] = {
             "challenge": lambda path, _: challenge(path),
             "apply": apply_inventory,
@@ -2810,17 +2582,10 @@ def validate_bundle_from(brief_path: Path, f: Findings) -> int:
 
 
 def _version_home_value(root: Path) -> tuple[str | None, str | None]:
-    """Return the repo's current version, resolved through the ONE home for that rule.
+    """Return the repo's current version via `lib/shared/_commits.py`'s `version_home`.
 
-    `lib/shared/_commits.py`'s `version_home`, which the commit-msg gate reads too, rather
-    than re-reading `pyproject.toml` here: COMMITS.md "Version home" has exactly one
-    resolver, and a second copy would disagree the first time a repo migrated from
-    `VERSION` to `[project].version`.
-
-    Returns `(version, None)` when it resolves, and `(None, reason)` when it cannot. The
-    stamp check is then SKIPPED rather than guessed, and the skip is REPORTED: the stamp is
-    the one rule a brief's recipient cannot check for themselves, holding the file and no
-    repo to hold it against.
+    Returns `(version, None)` when it resolves, and `(None, reason)` when it cannot; the
+    stamp check is then skipped and the skip reported.
     """
     home = _commits.version_home(root)
     if home is None:
@@ -2834,25 +2599,10 @@ def _version_home_value(root: Path) -> tuple[str | None, str | None]:
 def check_version_stamp(data: dict[str, Any], root: Path, f: Findings) -> None:
     """Fail when the brief's ``target.version`` has fallen behind the version home.
 
-    The stamp compared here is ``target.version`` — the version of the repo the brief
-    *describes*. ``generator.version`` is racecar's own version (SPEC.md: "from
-    racecar's ``[project].version``"), and the two are only ever equal in racecar's
-    own tree. Comparing the generator stamp against an adopter's version home asserts
-    that two unrelated projects share a version line, which fails permanently for every
-    adopter and passes only where the check has nothing to catch.
-
-    This is the one drift a recipient structurally cannot detect: they hold the file
-    and no repo to compare it against, so a brief describing an older tree reads
-    exactly like a current one. The schema check above only asserts the stamp is
-    *semver-shaped*, never that it is *true*.
-
-    Called on the stamps a bump writes, and only those. A generated inventory's
-    stamp is written by ``--apply`` with the rest of the file, so a lag there is a file
-    nobody regenerated: an ERROR. A two-file bundle's stamps still move with the version
-    home, so a lag there is an ERROR too. An authored member beside a generated inventory
-    is never passed here: its stamp says when a person last read it, "last read at X" is
-    true while the version home moves past X, and a bump that moved it anyway would
-    assert a review that did not happen.
+    Compares ``target.version`` (the described repo's version), never
+    ``generator.version`` (racecar's). Called only on the stamps a release writes: a
+    generated inventory's and a two-file bundle's. A lag is an error. An authored member
+    beside a generated inventory is never passed here.
     """
     target = data.get("target")
     if not isinstance(target, dict):

@@ -17,8 +17,7 @@
 .racecar/docs/lexicon/topology/README.md
 .racecar/docs/lexicon/topology/noun.md
 .racecar/docs/lexicon/topology/verb.md
-.racecar/scripts/.racecar-delivered.txt
-.racecar/scripts/.racecar-version
+.racecar/install
 .racecar/scripts/bump_version.py
 .racecar/scripts/check_brief.py
 .racecar/scripts/check_changelog.py
@@ -42,15 +41,17 @@
 .racecar/scripts/check_upward_imports.py
 .racecar/scripts/check_version_bump.py
 .racecar/scripts/clean_files.sh
+.racecar/scripts/cli_launcher.sh
 .racecar/scripts/commit_preflight.sh
 .racecar/scripts/docs_orchestrate.py
 .racecar/scripts/error.json
 .racecar/scripts/gate_orchestrate.py
-.racecar/scripts/gen_cli_launcher.py
 .racecar/scripts/graph.py
 .racecar/scripts/identifiers.json
 .racecar/scripts/identifiers.py
+.racecar/scripts/install_cli.py
 .racecar/scripts/install_cron.sh
+.racecar/scripts/install_settings.py
 .racecar/scripts/lexicon.py
 .racecar/scripts/lib/__init__.py
 .racecar/scripts/lib/graph/__init__.py
@@ -123,6 +124,7 @@
 .racecar/scripts/lib/shared/_as_json.py
 .racecar/scripts/lib/shared/_cli.py
 .racecar/scripts/lib/shared/_commits.py
+.racecar/scripts/lib/shared/_config.py
 .racecar/scripts/lib/shared/_constants.py
 .racecar/scripts/lib/shared/_files.py
 .racecar/scripts/lib/shared/_frontmatter.py

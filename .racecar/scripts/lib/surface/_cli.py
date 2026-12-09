@@ -16,29 +16,24 @@ but only where that is safe:
   `upgrade`'s work.
 
 Every gate is read before anything is written, so a refused `create` writes nothing, the
-lexicon included. What is asked for may already exist in code that does not conform: a
-noun or verb the cli already offers (read through the lexicon's CLI audit) is `present`
-and the call succeeds. How that code differs from the form is not repeated here: `check`
-and `update` report it, and bringing it into line is `upgrade`'s work, not a reason to
-refuse what is already built.
+lexicon included. A noun or verb the cli already offers (read through the lexicon's CLI
+audit) is `present` and the call succeeds, even in code that does not conform.
 
 Where the repo keeps a spec (`surface.jsonl`), each verb this call builds
 or finds gets a row there if it has none: its function from `VERBS`, its params from that
 function's signature, its record from the result type's fields, `layer` `tangible`, and
-the `kind` the caller passes, because whether a verb reads or writes is declared, never
-guessed. A row that exists is never touched, and a repo with no spec is not given one.
+the `kind` the caller passes. A row that exists is never touched, and a repo with no spec
+is not given one.
 
 Whether a piece is already there is read from the code itself (the names a module
-defines, the keys a literal holds, the verbs `parser()` adds), never from a mark left in
-it, so a second run with the same arguments changes nothing (P-05). A noun is checked
-again after it is written, so a break this module introduces is refused like any other.
-The files touched are run through the repo's own isort and black, because a name
-substituted into a template changes its line lengths and its import order.
+defines, the keys a literal holds, the verbs `parser()` adds), so a second run with the
+same arguments changes nothing. A noun is checked again after it is written. The files
+touched are run through the repo's own isort and black.
 
 Params are stubs. A param becomes `--<name>`, typed from its param node (`integer` is
 `int`, `boolean` is a switch, anything else a string), with the node's summary as its help;
-whether it should be positional, repeatable or defaulted is the author's to change, and
-nothing here rewrites a flag that exists.
+the author decides positional, repeatable or defaulted. A flag that exists is never
+rewritten.
 """
 
 from __future__ import annotations
@@ -91,12 +86,8 @@ def create(
 ) -> dict[str, list[str]]:
     """Declare, then build: `{"declared", "notes", "refused"}`, each a list of lines.
 
-    Every gate is read first, so a refused call writes nothing. A package or noun that
-    does not exist yet is rendered whole, and one that conforms gains the verbs it lacks.
-    One that exists and does not conform is somebody's code and is not written to: when
-    what was asked for is already built there, it is `present`; otherwise each way it
-    differs from the form is `refused`, which is `upgrade`'s work. A verb
-    built or found gets a spec row where the repo has a spec and the row is absent.
+    A refused call writes nothing. See the module docstring for fresh, conforming and
+    non-conforming code.
     """
     if surface != "cli":
         raise SurfaceError(f"--surface {surface}: this module builds the cli face only")
@@ -192,9 +183,7 @@ def _seed(
 ) -> None:
     """Give each recorded read or write verb the bare-verb command line, where it has none.
 
-    A verb built from a list of `create` calls would otherwise carry no line for the
-    before-and-after comparison, and `check` would report every one of them; the rebuilt
-    package would never be clean. A `job` verb gets none, since replaying one is chosen.
+    A `job` verb gets none.
     """
     corpora = lexicon.lexicon_corpora(root)
     owed = {
@@ -222,6 +211,11 @@ def _gates(root: Path, package: str, noun: str) -> list[str]:
         state, breaks = noun_state(noun_of(root, package, above))
         if state == "breaks":
             return [f"noun {above} does not conform: {b}" for b in breaks]
+        if state == "leaf":
+            return [
+                f"noun {above} is a verb leaf (one action, arch-python/CLI.md §8); "
+                "a verb or a noun beneath it makes it a noun with verbs, by hand"
+            ]
     return []
 
 
@@ -242,8 +236,7 @@ def _owed(spec: Path, n: Noun, verbs: list[str], *, building: bool) -> list[str]
     """The rows this call would write: absent from the spec, with a function to bind.
 
     A verb this call builds always has one; in code that does not conform, only a verb
-    `VERBS` binds already does. A row `lexicon create` wrote is not owed: its kind is null
-    until someone declares it, and null is not yet known rather than wrong.
+    `VERBS` binds already does. A row `lexicon create` wrote, with kind null, is not owed.
     """
     if not spec.is_file():
         return []

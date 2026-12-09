@@ -1,21 +1,12 @@
 """The `.git` walk-up every delivered script uses to find the repo it is grading, and the
 one place that says where that repo keeps its package.
 
-ONE HOME. The library reaches this file through a symlink, `src/racecar/lib/_root.py`, so
-`racecar.lib._root` IS this file -- the arrangement `_shape.py`, `_findings.py`, `_files.py`,
-`_cli.py` and `_as_json.py` already have. `lib/packaging/_root.py` is a second symlink, so
-`_shape.py` reads the package root as a sibling in both trees it runs from. What only racecar
-needs (where the racecar checkout is, the `--root` check) is in
-`lib/racecar_only/_root_racecar_only.py`, which no adopter receives. It used to be the
-other way round: the library held the authored copy and this file was a verbatim copy that a
-test held identical. A delivered checker has to run from an adopter's flat `scripts/` with no
-racecar installed, so it cannot import `racecar.lib`; that forces this file to stand alone,
-and it does. It never forced a second copy.
+`src/racecar/lib/_root.py` and `lib/packaging/_root.py` are symlinks to this file. What only
+racecar needs (where the racecar checkout is, the `--root` check) is in
+`lib/racecar_only/_root_racecar_only.py`, which no adopter receives.
 
-It lives in `lib/shared/` because twenty-one scripts import it. Every script sits in one
-flat `scripts/`, in racecar and in every adopter alike, so `lib` is a sibling under every
-invocation and the import needs no help. Nothing outside this file re-implements the walk-up
-or the package root.
+A delivered checker runs from an adopter's flat `scripts/` with no racecar installed, so this
+file imports nothing from `racecar`.
 """
 
 from __future__ import annotations
@@ -35,12 +26,8 @@ def find_repo_root(start: Path | None = None) -> Path:
     sync runs. Whichever marker is nearer wins, so a checkout nested in another resolves to
     itself.
 
-    ONE HOME: this file. The library imports it as `racecar.lib._root`, a symlink, so a
-    delivered checker and the library run the same bytes.
-
-    Resolved, so the root compares equal to the `--root` paths callers already
-    resolve. Returns `start` when neither is found rather than raising: a checker
-    run outside a repo should report on what is there, not fail to start.
+    Resolved, so the root compares equal to the `--root` paths callers already resolve.
+    Returns `start` when neither is found, so a checker run outside a repo still reports.
     """
     start = (start or Path.cwd()).resolve()
     for candidate in [start, *start.parents]:
@@ -52,10 +39,8 @@ def find_repo_root(start: Path | None = None) -> Path:
 def git_common_dir(path: Path) -> Path | None:
     """Return the repository `path` belongs to, or None when it is not in one.
 
-    The COMMON dir, not the git dir: a worktree's git dir is private to it
-    (`.git/worktrees/<name>`) while its common dir is the repository every worktree
-    shares. That distinction is the whole value of the call -- it is what makes two
-    checkouts of one repo answer the same thing.
+    The common dir, not the git dir: a worktree's git dir is private to it
+    (`.git/worktrees/<name>`) while its common dir is shared by every worktree.
 
     None on every negative: not a repo, no git on the machine, a path that does not
     exist. A caller comparing two of these must therefore treat None as "cannot say",
@@ -79,16 +64,10 @@ def git_common_dir(path: Path) -> Path | None:
 def same_repository(one: Path, other: Path) -> bool:
     """Whether two paths are checkouts of ONE repository -- a git worktree included.
 
-    A path comparison cannot answer this. Two worktrees of one repo share no path prefix
-    with each other, a clone sits wherever it was put, and `.claude/worktrees/<branch>/`
-    is BOTH nested inside the main checkout and a separate checkout of the same
-    repository. A checker that derives an identity from the directory gets the wrong
-    answer there: it takes canon from the other checkout, so an edit made on the branch
-    reads as the branch contradicting canon.
+    A path comparison cannot answer this: `.claude/worktrees/<branch>/` is nested inside the
+    main checkout and is a separate checkout of the same repository.
 
-    One path is trivially itself: the identity case short-circuits, so a directory that
-    is not a git repository at all -- a fixture, a vendored tree, an unpacked archive --
-    still reads as the same checkout as itself. Only the two-checkouts question needs git.
+    A path is always the same checkout as itself, git repository or not.
 
     False when either side cannot be resolved. An unanswerable question is not a match.
     """
@@ -101,9 +80,8 @@ def same_repository(one: Path, other: Path) -> bool:
 def project_name(root: Path) -> str | None:
     """Return `[project].name`, or None when the repo declares none.
 
-    Tolerant of an unparseable or absent pyproject: callers resolve a filename or a
-    package with it, and a malformed manifest is a finding for the packaging checker, not
-    a reason for a reader to die before it reports anything.
+    Tolerant of an unparseable or absent pyproject: a malformed manifest is the packaging
+    checker's finding.
     """
     pyproject = root / "pyproject.toml"
     if not pyproject.is_file():
@@ -120,9 +98,7 @@ def package_root(root: Path) -> Path:
     """Where `root` keeps its package: `src/` when it exists, else the repo root when the
     package `[project].name` names sits there (the `flat` shape, `flat_package`), else `src/`.
 
-    The one statement of the package root, and the only thing that differs between the
-    `src` and `flat` shapes. Everything that asks where the package lives asks here. A repo
-    with neither is read as `src/`, where racecar scaffolds a new package.
+    A repo with neither is read as `src/`, where racecar scaffolds a new package.
     """
     src = root / "src"
     if src.is_dir():
@@ -152,26 +128,50 @@ def has_library(root: Path) -> bool:
     return (root / "src").is_dir() or flat_package(root) is not None
 
 
-def server_root(root: Path) -> Path | None:
-    """Where `root` keeps its Django project, or None when it has none.
+def _git_visible(root: Path, *patterns: str) -> list[str] | None:
+    """The files matching `patterns` that git does not ignore, or None outside a repository."""
+    try:
+        out = subprocess.run(
+            [
+                "git",
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "--",
+                *patterns,
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError, NotADirectoryError):
+        return None
+    return out.splitlines()
 
-    `server/` when `server/manage.py` exists (racecar's server shell, beside a library or
-    alone); else the repo root, when a root `manage.py` exists and there is no library (a
-    startproject site, the `django` shape); else None. A root `manage.py` beside a library
-    does not count: a library's Django belongs under `server/`.
 
-    The one Python statement of the DJANGO_PROJECT axis's location, as `package_root` is of
-    the library's. The two axes are independent: a repo has either, both or neither.
-    `racecar.mk` decides the same thing again in Make (`_SERVER_MNG`, `_ROOT_MNG`), on purpose,
-    so the build needs nothing but `make`; a coherence test holds the two in step. Where the
-    generator WRITES a server (`server/`, always) is a different question, answered by the
-    generator.
+def django_roots(root: Path) -> list[Path]:
+    """Every folder in `root` that holds a Django project, the same rule as racecar.mk's RC_DJANGO.
+
+    Each top-level, non-hidden folder holding a `manage.py` that git does not ignore, in name
+    order; else the repo root, when a root `manage.py` makes the `django` shape (no library);
+    else none. No folder name is reserved. Outside a git repository every file counts.
+    `racecar.mk` decides the same thing in Make (`_RC_DJANGO_MNG`, `_ROOT_MNG`), and a
+    coherence test holds the two in step.
     """
-    if (root / "server" / "manage.py").exists():
-        return root / "server"
-    if (root / "manage.py").is_file() and not has_library(root):
-        return root
-    return None
+    names = _git_visible(root, ":(glob)*/manage.py", "manage.py")
+    if names is None:
+        names = [p.relative_to(root).as_posix() for p in root.glob("*/manage.py")]
+        names += ["manage.py"] if (root / "manage.py").is_file() else []
+    folders = sorted(
+        {n.split("/", 1)[0] for n in names if "/" in n and not n.startswith(".")}
+    )
+    if folders:
+        return [root / folder for folder in folders]
+    if "manage.py" in names and not has_library(root):
+        return [root]
+    return []
 
 
 def packages(root: Path) -> list[Path]:
@@ -219,7 +219,7 @@ def not_present(root: Path) -> str:
     "Nothing to check". Every checker that skips for want of its subject says one of these,
     so the same repo is described the same way everywhere.
     """
-    package, server = package_dir(root) is not None, server_root(root) is not None
+    package, server = package_dir(root) is not None, bool(django_roots(root))
     if package and not server:
         return "No django server to check"
     if server and not package:

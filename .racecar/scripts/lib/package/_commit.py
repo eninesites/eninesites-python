@@ -4,14 +4,19 @@ Part of `lib.package`; `scripts/package.py` parses the command line and calls `m
 `racecar.package.api.commit` returns what `run` returns.
 
 `--plan plan.json`, or `-m` for one commit of what you staged, renders a runbook that tries
-every commit in a throwaway clone and lands only if every hook and the gate pass. The
-runbook assigns a version through the delivered `bump_version.py`. `run` renders it and
-never runs it, so the api cannot commit. `main` writes it and runs it, and whoever runs that
-command authorizes the commit: the owner at a terminal, or `/racecar-commit` behind the
-owner's permission prompt (OWNERSHIP.md). `--dry-run` runs the whole trial and lands nothing.
+every commit in a throwaway clone and lands only if every hook and the gate pass. `run`
+renders it and never runs it, so the api cannot commit. `main` writes it and runs it, and
+whoever runs that command authorizes the commit: the owner at a terminal, or
+`/racecar-commit` behind the owner's permission prompt (OWNERSHIP.md). `--dry-run` runs
+the whole trial and lands nothing.
 
 The repo facts a runbook guards on (HEAD, the branch, the root) are read here; a plan that
 names them is refused, so a stale copy cannot get in.
+
+A plan commit with `release: X.Y.Z` is a release commit: its message is
+`chore(release): X.Y.Z`, its files are what the delivered `bump_version.py --release` writes,
+and it is the plan's last commit. A plan `{"fold": "<branch>"}` lands that branch on the branch
+this checkout holds, the main checkout for `main`, by `git merge --ff-only` after the gate.
 
 Exit: the runbook's own code; 2 for a plan or staged set the runbook cannot be built from.
 
@@ -29,12 +34,13 @@ from pathlib import Path
 from typing import Any
 
 from lib import not_a_command
-from lib.package._error import UNMET, PackageError
+from lib.package._error import OK, UNMET, PackageError
 from lib.package._runbook import Plan, render
 from lib.package.renderer import text
+from lib.shared import _commits
 
 #: What the verb reads from the repo, and a plan may therefore not state.
-_FACTS = ("head_sha", "branch", "cwd")
+_FACTS = ("head_sha", "branch", "cwd", "fold_sha")
 
 
 def _git(root: Path, *args: str) -> list[str]:
@@ -67,9 +73,73 @@ def _staged(root: Path, message: str) -> dict[str, Any]:
     return {"commits": [{"message": message, "files": files}]}
 
 
+def _released(root: Path, commits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`commits` with a release commit's message, files and current version filled in.
+
+    Refuses a release that is not the last commit, or that names files or a message: what a
+    release commits is what `bump_version.py --release` writes, as `chore(release): X.Y.Z`.
+    """
+    out = []
+    for index, commit in enumerate(commits):
+        if "release" not in commit:
+            out.append(commit)
+            continue
+        if index != len(commits) - 1:
+            raise PackageError(
+                "commit: a release commit is the last commit of its plan"
+            )
+        if commit.get("files") or "message" in commit or "release_from" in commit:
+            raise PackageError(
+                "commit: a release commit names no files and no message; it commits what "
+                "bump_version.py --release writes, as chore(release): X.Y.Z"
+            )
+        home = _commits.version_home(root)
+        if home is None:
+            raise PackageError(
+                "commit: a release needs a version home, and none exists"
+            )
+        out.append(
+            {
+                "message": f"chore(release): {commit['release']}\n",
+                "files": [],
+                "release": commit["release"],
+                "release_from": home[1],
+            }
+        )
+    return out
+
+
+def _fold(root: Path, branch: str, fold: str) -> str:
+    """The tip of `fold`, the branch a fold plan lands on `branch`; refused when it cannot."""
+    if fold == branch:
+        raise PackageError(
+            f"commit: {fold} is the branch this checkout holds; fold another"
+        )
+    try:
+        sha = _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{fold}")
+    except PackageError:
+        sha = []
+    if not sha:
+        raise PackageError(f"commit: fold {fold!r} is not a local branch")
+    head = _git(root, "rev-parse", "HEAD")[0]
+    if (
+        subprocess.run(
+            ["git", "-C", str(root), "merge-base", "--is-ancestor", sha[0], head],
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    ):
+        raise PackageError(
+            f"commit: {branch} already holds {fold}; nothing to fold", OK
+        )
+    return sha[0]
+
+
 def runbook(root: Path, plan: dict[str, Any]) -> dict[str, object]:
     """Render `plan`'s runbook against the repo at `root`: `{label, branch, head_sha,
-    commits, runbook}`. Reads HEAD and the branch itself; never runs anything."""
+    commits, runbook}`. Reads HEAD, the branch and a fold's tip itself; never runs anything.
+    """
     named = [fact for fact in _FACTS if fact in plan]
     if named:
         raise PackageError(
@@ -78,12 +148,22 @@ def runbook(root: Path, plan: dict[str, Any]) -> dict[str, object]:
     branch = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
     if not branch:
         raise PackageError("commit: HEAD is detached; check out the branch to land on")
-    facts = {
+    facts: dict[str, Any] = {
         "head_sha": _git(root, "rev-parse", "HEAD")[0],
         "branch": branch[0],
         "cwd": str(root),
-        "label": plan.get("label") or re.sub(r"[^A-Za-z0-9._-]+", "-", branch[0]),
     }
+    if plan.get("fold") is not None:
+        if plan.get("commits"):
+            raise PackageError(
+                "commit: a fold plan carries no commits; it lands a branch"
+            )
+        facts["fold_sha"] = _fold(root, branch[0], plan["fold"])
+        name = f"fold-{plan['fold']}"
+    else:
+        plan = {**plan, "commits": _released(root, plan.get("commits", []))}
+        name = branch[0]
+    facts["label"] = plan.get("label") or re.sub(r"[^A-Za-z0-9._-]+", "-", name)
     try:
         built = Plan.from_dict({**plan, **facts})
     except (KeyError, TypeError, ValueError) as exc:

@@ -2,18 +2,12 @@
 """Report a test that reaches the user's real state instead of a scratch copy of it.
 
 A test that writes the machine's real settings store, home directory or keychain changes
-the running application on the machine that runs the suite. A3 (`check_red.py`) cannot see
-it: such a test fails without its fix and passes with it, like any good test. What gives it
-away is what the test file touches, so this reads test files for the handles that reach
-real state and reports each at `file:line`.
+the running application on the machine that runs the suite, and `check_red.py` cannot see
+it. This reads test files for the handles that reach real state and reports each at
+`file:line`. The handles are data, one row per language (`HANDLES`).
 
-The handles are data, one row per language, added when an incident gives evidence and not
-ahead of it. The Swift row is from one: a test wrote `UserDefaults.standard` and broke the
-settings of the app its user was running.
-
-A use that is meant is marked where it is, with `racecar: real-state <reason>` in a comment
-on that line or the line above, and is then not reported. The reason is the point: the
-mark is read mechanically, and a mark with no reason is reported as one.
+A use that is meant is marked with `racecar: real-state <reason>` in a comment on that line
+or the line above, and is then not reported. A mark with no reason is reported.
 
 Exit codes:
   - 0: nothing found; or findings, reported as warnings, when `RACECAR_STRICT` is not set.
@@ -41,7 +35,7 @@ from lib.shared._test_files import ALL_TEST_FILES, is_test
 PROG = "check_test_isolation"
 
 #: Per language (by file suffix): the symbols that reach real state, and what they reach.
-#: Evidence-led: a row is added when an incident shows that language's tests reaching it.
+#: A row is added when an incident shows that language's tests reaching it.
 HANDLES: dict[str, tuple[tuple[str, str], ...]] = {
     ".swift": (
         ("UserDefaults.standard", "the user's real settings store"),

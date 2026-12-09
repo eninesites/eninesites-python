@@ -1,49 +1,28 @@
 #!/usr/bin/env python3
 """Prove the tests a change adds actually FAIL without that change.
 
-`shared/ACCEPTANCE.md` A3 asks whether the test fails against the pre-fix tree.
-Every other way of asking takes the author's word for it. This one does not ask:
-it reconstructs the pre-fix tree, puts the new tests into it, runs them, and
-requires them to come back red.
+`shared/ACCEPTANCE.md` A3: the test must fail against the pre-fix tree. This checker
+builds a scratch worktree at the base revision (`git worktree add --detach`; the owner's
+tree is never touched), copies the changed test files in over it, runs them, and requires
+them red.
 
-The defect it exists for is the one that is invisible by construction. A check
-that passes while testing nothing looks exactly like a check that passes because
-everything is fine.
-
-How it reconstructs the pre-fix tree, and why not `git stash`:
-  - A scratch worktree at the base revision, `git worktree add --detach`. The
-    owner's tree is never touched, so a crash mid-run costs a directory rather
-    than a working copy. `git stash push` / `pop` is the obvious alternative and
-    is the wrong one: a pop that conflicts leaves the tree in a state the author
-    now has to repair, at the exact moment they were told their test is broken.
-  - Then the CHANGED TEST FILES are copied in over it, and nothing else. That is
-    the whole trick: base source plus new tests is precisely "the fix reverted,
-    the test kept", which is what A3 means by the pre-fix tree.
-
-What counts as a test file is the runner's own naming rule, not a path allowlist:
-pytest's `test_*.py` or `*_test.py` by default, any language's patterns with
-`--runner make` (`lib/shared/_test_files.py`), or the globs `--tests` names. A repo
-whose tests live somewhere unusual is still covered, because the question is about
-the filename pattern the runner uses.
+A test file is whatever the runner's naming rule collects: pytest's `test_*.py` or
+`*_test.py` by default, any language's patterns with `--runner make`
+(`lib/shared/_test_files.py`), or the globs `--tests` names.
 
 Two runners:
   - `--runner pytest` (default): `python -m pytest` over the changed test files, with
-    `--junitxml`, so each changed FILE is graded from its own records. Two changed files
-    where one is red and the other tests nothing used to read as one red run; the
-    vacuous file is now named.
+    `--junitxml`, so each changed file is graded from its own records.
   - `--runner make`: for a repo in any language. `make -s test-build` first, then
-    `make -s test`. A build that fails is "could not decide", never red: a test calling
-    code only the fix adds cannot compile in the old tree, and `make` exits 2 for a
-    failed build exactly as for a failed test. With no `test-build` target the run
-    refuses and names the line to add. The repo's `make test` is passed
+    `make -s test`. A build that fails is "could not decide", never red. With no
+    `test-build` target the run refuses and names the line to add. `make test` is passed
     `RESULTS_DIR=<scratch>` and `TEST_LEG=red`; a Makefile that writes JUnit there gets
     per-file answers, and any other gets the whole-suite answer, which says what it does
     not prove when more than one test file changed.
 
-What counts as a CHANGED test file is its executable content, not its diff
-membership: a file whose only edit is a docstring, a comment or a reformat is
-declined, because A3 asks about a test and prose carries none. What cannot be
-read -- unparseable on either side, or absent from the base -- is graded.
+A changed test file is one whose executable content changed: a file whose only edit is a
+docstring, a comment or a reformat is declined. A file unparseable on either side, or
+absent from the base, is graded.
 
 Exit codes:
   - 0: every changed test file failed in the pre-fix tree, as it must; or there
@@ -51,14 +30,10 @@ Exit codes:
     the change it tests and `RACECAR_STRICT` is not set, in which case the
     finding is printed and the run does not stop.
   - 1: a test passed without the change it tests, under `RACECAR_STRICT=true`.
+  - 2: the pre-fix run could not decide: the scratch worktree, the build or the test
+    run failed for a reason that is not a test result. `RACECAR_STRICT` does not apply.
 
-The finding is identical either way. What the switch decides is whether it stops
-the run, and that is a question about authority rather than about the defect:
-racecar does not get to break a repo for not doing what racecar expects, so
-stopping stays the owner's to delegate (`shared/OWNERSHIP.md`).
-
-`--base` is the revision to reconstruct, defaulting to `HEAD`. For an uncommitted
-working tree that is right. For a branch about to open a pull request, pass the
+`--base` is the revision to reconstruct, defaulting to `HEAD`. For a branch, pass the
 merge-base: `--base "$(git merge-base main HEAD)"`.
 
 Usage:
@@ -66,8 +41,7 @@ Usage:
         [--runner pytest|make] [--tests GLOB ...]
 
 Complexity: O(n) in changed files, plus one test run in the pre-fix tree (one pytest
-run over the changed test files, or one build and one `make test`). The run dominates
-and is the reason this is a step the resolver runs once, not a pre-commit hook.
+run over the changed test files, or one build and one `make test`).
 """
 
 from __future__ import annotations
@@ -87,14 +61,11 @@ from lib.shared._root import find_repo_root
 from lib.shared._switches import STRICT_ENV, strict
 from lib.shared._test_files import ALL_TEST_FILES, TEST_FILES
 
-#: pytest's own default collection patterns. A path is a test file iff its NAME
-#: matches one of these -- the same question the runner asks, so a repo that
-#: keeps its tests outside a `tests/` directory is graded like any other.
+#: pytest's own default collection patterns, matched against a path's name.
 TEST_GLOBS: tuple[str, ...] = TEST_FILES["python"]
 
-#: pytest's exit codes, named because the whole gate turns on telling them apart:
-#: 1 is the outcome this checker WANTS, and every other non-zero value is a run
-#: that failed to decide rather than a test that went red.
+#: pytest's exit codes. 1 is the outcome this checker wants; any other non-zero value
+#: is a run that failed to decide.
 PYTEST_PASSED = 0
 PYTEST_FAILED = 1
 PYTEST_NO_TESTS = 5
@@ -107,14 +78,16 @@ WORKTREE_FAILED = -1
 NO_BUILD_TARGET = -2
 BUILD_FAILED = -3
 
+#: This checker's exit when the pre-fix run could not decide. It is not a verdict, so
+#: `RACECAR_STRICT`, which decides whether a verdict stops the run, does not apply.
+UNDECIDED = 2
+
 #: The line a repo adds to separate building from testing, for the refusal to name.
 TEST_BUILD_HINT = (
     "test-build: ; swift build --build-tests   # or your language's build step"
 )
 
-#: Files that are neither source nor test and cannot make a passing test fail.
-#: Copying them in would be harmless; EXCLUDING them is what keeps the reported
-#: set honest, so "no test changes" means what it says.
+#: Files that are neither source nor test, excluded from the changed set.
 IGNORE_SUFFIXES: tuple[str, ...] = (".md", ".txt", ".jsonl", ".toml", ".yaml", ".yml")
 
 
@@ -133,12 +106,7 @@ def is_test(path: str, globs: tuple[str, ...] = TEST_GLOBS) -> bool:
 
 
 def _executable(source: str) -> str | None:
-    """`source` as an AST dump with docstrings stripped, or None when it will not parse.
-
-    Docstrings are the only string literal a module, class or function carries as its
-    first statement, so dropping exactly that node leaves every other string in place --
-    a literal used as a value is code and stays.
-    """
+    """`source` as an AST dump with docstrings stripped, or None when it will not parse."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -158,24 +126,17 @@ def _executable(source: str) -> str | None:
 
 
 def changed_test(root: Path, base: str, path: str) -> bool:
-    """True iff this test file's EXECUTABLE content differs from `base`.
+    """True iff this test file's executable content differs from `base`.
 
-    A3 asks whether a TEST fails without the fix. A file whose only edit is a docstring,
-    a comment or a reformat carries no test that could answer, so grading it asks a
-    question with no referent -- and the pre-fix tree runs it green, because it is the
-    same code, which the gate then reports as a vacuous test.
-
-    Closed by default in both directions that cannot be read: a file that will not parse
-    on either side, and one absent from `base`, are graded as changed. An unreadable test
-    is not an exempt one.
+    Docstring, comment and reformat edits do not count. A file that will not parse on
+    either side, or is absent from `base`, counts as changed.
     """
     was = git(root, "show", f"{base}:{path}")
     if not was:
         return True
     text = (root / path).read_text(encoding="utf-8")
     if not path.endswith(".py"):
-        # Only Python is parsed for its executable content. Any edit to another
-        # language's test counts, comments included: graded, not exempted.
+        # Only Python is parsed for executable content; any other edit counts.
         return was != text
     now = _executable(text)
     if now is None:
@@ -184,12 +145,7 @@ def changed_test(root: Path, base: str, path: str) -> bool:
 
 
 def changed_paths(root: Path, base: str) -> list[str]:
-    """Every path differing from `base`, committed or not, staged or not.
-
-    Three sources unioned, because a resolution can be in any of the three states
-    when this runs: already committed on a branch, staged, or still loose in the
-    tree. Grading only one of them would call a real fix "no test changes".
-    """
+    """Every path differing from `base`: committed, staged, or untracked."""
     seen: set[str] = set()
     for args in (
         ("diff", "--name-only", base),
@@ -204,11 +160,7 @@ def changed_paths(root: Path, base: str) -> list[str]:
 
 
 def _may_name_python(glob: str) -> bool:
-    """Whether `glob` can match a `.py` file: it ends in `.py`, or in no literal extension.
-
-    `'*Tests.swift'` cannot, and handed to pytest it would be collected as nothing, or
-    fail as a file pytest cannot import.
-    """
+    """Whether `glob` can match a `.py` file: it ends in `.py`, or in no literal extension."""
     suffix = Path(glob).suffix
     return not suffix or suffix == ".py" or any(c in suffix for c in "*?[")
 
@@ -230,8 +182,7 @@ def _refuse_foreign_globs(
 def _make_has(tree: Path, target: str) -> bool:
     """Whether the Makefile in `tree` has a rule for `target` (`make -n`, which runs nothing).
 
-    No makefile at all is a plain no: `make` then reports a missing makefile, not a missing
-    rule, and reading that as "the rule exists" would send the run on to build nothing.
+    No makefile at all is a no.
     """
     if not any(
         (tree / name).is_file() for name in ("GNUmakefile", "makefile", "Makefile")
@@ -250,8 +201,7 @@ def _make_has(tree: Path, target: str) -> bool:
 def _run_make(tree: Path, scratch: Path) -> tuple[int, str]:
     """`make -s test-build`, then `make -s test` writing JUnit into `scratch`, in `tree`.
 
-    The environment is inherited untouched, `HOME` included: a compiled language's
-    toolchain keeps its caches there, and a run that cannot find them reads as a failure.
+    The environment, `HOME` included, is inherited for the toolchain's caches.
     """
     if not _make_has(tree, "test-build"):
         return NO_BUILD_TARGET, ""
@@ -280,9 +230,7 @@ def run_pre_fix(
     """Build the pre-fix tree, copy the changed tests in, run them.
 
     Returns the run's exit code, its output, and the per-test records when the run wrote
-    a JUnit file (None when it did not). A non-zero code is the GOOD outcome here, which
-    is worth saying out loud because every other caller of pytest in this repo wants the
-    opposite.
+    a JUnit file (None when it did not). A non-zero code is the good outcome here.
     """
     scratch = Path(tempfile.mkdtemp(prefix="rc-red-"))
     tree = scratch / "tree"
@@ -301,16 +249,10 @@ def run_pre_fix(
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / rel, dest)
 
-        # The interpreter running THIS script, so the worktree inherits the
-        # venv's pytest without needing one of its own. PYTHONPATH names the
-        # worktree's own src/ and scripts/ first: a venv that has `racecar`
-        # installed resolves the PARENT checkout otherwise, and the run would
-        # silently grade the fixed tree it was built to exclude.
-        # The parent environment is INHERITED, not replaced. A minimal PATH
-        # loses `git` on hosts that keep it outside that PATH -- and a test that
-        # shells out to git would then fail in the pre-fix tree for a reason that
-        # has nothing to do with the fix, reading as the red this checker is
-        # looking for.
+        # The interpreter running this script supplies pytest. PYTHONPATH names the
+        # worktree's src/ and scripts/ first, so an installed `racecar` does not resolve
+        # to the parent checkout. The parent environment is inherited, so `git` stays on
+        # PATH.
         junit = scratch / "red.xml"
         if runner == "make":
             code, output = _run_make(tree, scratch)
@@ -352,17 +294,9 @@ def run_pre_fix(
 
 
 def weakened_assertions(root: Path, base: str, tests: list[str]) -> list[str]:
-    """Test files whose EXISTING lines this change deleted or rewrote.
+    """Test files whose existing lines this change deleted or rewrote.
 
-    Advisory, never fatal, because rewriting a test is often exactly right: an API
-    was renamed, a fixture moved, a behaviour was deliberately replaced. It is
-    reported at all because it is the one mechanical tell for A5. When a test
-    has to move to accommodate a change, the change may be arguing with the
-    specification -- which is a question for the owner rather than a defect to
-    resolve quietly.
-
-    Only removed lines count. A test file that only GAINS lines is the ordinary
-    shape of adding a case and carries no signal at all.
+    Advisory: the mechanical tell for A5. Only removed lines count.
     """
     touched: list[str] = []
     for rel in tests:
@@ -384,9 +318,8 @@ def weakened_assertions(root: Path, base: str, tests: list[str]) -> list[str]:
 def vacuous_files(tests: list[str], records: list[TestResult]) -> list[str]:
     """Changed test files whose every recorded test PASSED in the pre-fix tree.
 
-    The per-file answer a whole run's exit code cannot give: one red file makes the run
-    exit 1 whatever its siblings did. A file with no records is not called vacuous here;
-    whether it collected anything is the run-level question `verdict` already asks.
+    A file with no records is not called vacuous here; `verdict` asks whether it collected
+    anything.
     """
     out: list[str] = []
     for rel in tests:
@@ -408,7 +341,7 @@ def make_verdict(code: int, tests: list[str], output: str) -> int:
         )
         print(f"check_red:   {TEST_BUILD_HINT}")
         print("check_red: 1 errors")
-        return 1
+        return UNDECIDED
     if code == BUILD_FAILED:
         print("check_red: error: the pre-fix run could not decide (the build failed)")
         for line in output.strip().splitlines()[-8:]:
@@ -418,7 +351,7 @@ def make_verdict(code: int, tests: list[str], output: str) -> int:
             "the fix. That is not red. Confirm by hand; do not read it as red."
         )
         print("check_red: 1 errors")
-        return 1
+        return UNDECIDED
     if code == 0:
         for rel in tests:
             print(f"check_red: error: {rel} passes without the change it tests")
@@ -437,12 +370,7 @@ def make_verdict(code: int, tests: list[str], output: str) -> int:
 
 
 def verdict(code: int, tests: list[str], output: str) -> int:
-    """Turn pytest's exit code into findings, and return this checker's own code.
-
-    Separate from `main` because the interesting logic is entirely here: the gate
-    turns on telling pytest's five exit codes apart, and reading that beside
-    argument parsing hides how many of them there are.
-    """
+    """Turn pytest's exit code into findings, and return this checker's own code."""
     if code == PYTEST_FAILED:
         return 0
 
@@ -456,11 +384,8 @@ def verdict(code: int, tests: list[str], output: str) -> int:
         print(f"check_red: {len(tests)} errors")
         return 1
 
-    # Everything below is "non-zero, and not a test failure". Treating any non-zero
-    # code as the red this checker wants is the checker committing its own A3
-    # defect: pytest exits 5 when it collects NOTHING, so a changed test file
-    # carrying only helpers would report `OK (1 test file(s) red)` -- a file that proves
-    # nothing, passing the gate built to catch files that prove nothing.
+    # Non-zero and not a test failure. Exit 5 means pytest collected nothing, which is
+    # not red.
     if code == PYTEST_NO_TESTS:
         print(
             "check_red: error: the pre-fix tree collected no tests from "
@@ -470,19 +395,19 @@ def verdict(code: int, tests: list[str], output: str) -> int:
             "check_red: a changed test file that runs no test cannot show red. "
             "Add a case, or this file is not the evidence for this change."
         )
-    else:
-        print(
-            f"check_red: error: the pre-fix run could not decide (pytest exit {code})"
-        )
-        for line in output.strip().splitlines()[-8:]:
-            print(f"check_red:   {line}")
-        print(
-            "check_red: a collection error may be legitimate — the test can import "
-            "something only the fix adds — but this cannot tell that from a broken "
-            "test. Confirm by hand; do not read it as red."
-        )
+        print("check_red: 1 errors")
+        return 1
+
+    print(f"check_red: error: the pre-fix run could not decide (pytest exit {code})")
+    for line in output.strip().splitlines()[-8:]:
+        print(f"check_red:   {line}")
+    print(
+        "check_red: a collection error may be legitimate — the test can import "
+        "something only the fix adds — but this cannot tell that from a broken "
+        "test. Confirm by hand; do not read it as red."
+    )
     print("check_red: 1 errors")
-    return 1
+    return UNDECIDED
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -531,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check_red: info: no changed test file against {args.base}")
         other = [p for p in changed if not p.endswith(".py")]
         if args.runner == "pytest" and other and _make_has(root, "test"):
-            # The silent "OK" a non-Python repo used to get. Say what to run instead.
+            # Point a non-Python repo at the make runner.
             print(
                 "check_red: info: no Python test changed, but other files did and a "
                 "`make test` exists; for another language run "
@@ -544,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     if code == WORKTREE_FAILED:
         print(f"check_red: error: could not build the pre-fix tree: {output.strip()}")
         print("check_red: 1 errors")
-        return 1
+        return UNDECIDED
 
     mapped = [rel for rel in tests if any(r.file == rel for r in records or [])]
     if args.runner == "make" and (code < 0 or not mapped):
@@ -571,13 +496,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check_red: {len(hidden)} errors")
         failed = 1
     if failed:
-        # A red verdict REPORTS by default and is fatal only under RACECAR_STRICT. The
-        # finding is the same either way -- `verdict` has already printed which file
-        # passed without the change it tests -- and what the switch decides is whether
-        # that stops the run. Default-fatal would put the author of a prose edit in
-        # front of a wall they could only get past by skipping A3 entirely, which costs
-        # more than the vacuous test it guards against.
-        if not strict():
+        # A red verdict is fatal only under RACECAR_STRICT; the finding is printed
+        # either way. A run that could not decide is no verdict, so always fatal.
+        if failed != UNDECIDED and not strict():
             print(f"check_red: not fatal — set {STRICT_ENV}=true to gate on this")
             return 0
         return failed

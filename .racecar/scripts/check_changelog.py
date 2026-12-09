@@ -1,23 +1,16 @@
 #!/usr/bin/env python3
 """Assert CHANGELOG.md's headings parse and its newest entry matches the version home.
 
-Delivered to every governed repo and run by `make docs`. The packaging-rule changelog
-check (lib/packaging/_changelog) only verifies that a changelog has a valid
-Keep-a-Changelog header somewhere; this is the stricter grading: every `## ` heading is
-well-formed and unique, and the newest released one matches the declared version, so the
-per-version record can neither fall behind the code nor quietly stop being a record.
+Delivered to every governed repo and run by `make docs`. Every `## ` heading must be
+well-formed and unique, and the newest released one must match the declared version.
+`lib/packaging/_changelog` checks only for a valid Keep-a-Changelog header.
 
 The version home is resolved per shared/COMMITS.md "Version home" and
 arch-python/PACKAGING.md section 8: the library pyproject's `[project].version`
-where a `[project]` table exists, else a root `VERSION` file. Both are supported
-because both are legal shapes — a repo that publishes nothing has no pyproject
-version for VERSION to be redundant with.
+where a `[project]` table exists, else a root `VERSION` file.
 
-The repo is discovered by walking up from the working directory to the nearest `.git`,
-the same convention every other delivered checker uses. Deriving it from `__file__`
-would be wrong in exactly one case that matters: `racecar check --root <repo>` resolves
-racecar's own copy of a checker in preference to the target's, so a `__file__`-relative
-root would grade racecar's changelog while claiming to grade the target's.
+The repo is found by walking up from the working directory to the nearest `.git`, never
+from `__file__`: `racecar check --root <repo>` runs racecar's own copy of a checker.
 
 Complexity: O(n), n = lines in CHANGELOG.md
 """
@@ -36,8 +29,8 @@ from lib.shared._root import find_repo_root
 def newest_changelog_version(changelog: str) -> str | None:
     """Return the version of the newest released CHANGELOG.md entry, or None.
 
-    A released entry is `## X.Y.Z - YYYY-MM-DD`; the `## [Unreleased]` placeholder a fresh
-    changelog may carry has no version, so it is not one.
+    A released entry is `## X.Y.Z - YYYY-MM-DD`; a legacy `## [Unreleased]` heading has no
+    version, so it is not one.
     """
     for heading in _markdown.parse(changelog).headings(2):
         if match := RELEASE_TITLE_RE.fullmatch(heading.title):
@@ -48,10 +41,8 @@ def newest_changelog_version(changelog: str) -> str | None:
 def declared_version(root: Path) -> str | None:
     """Return the repo's version from its single home, or None if there is none.
 
-    Order is COMMITS.md's, not a preference: `[project].version` wins wherever a
-    `[project]` table exists, because that is what makes a root `VERSION` file
-    redundant. Falling back to `VERSION` is not legacy tolerance — it is the
-    correct home for a repo that declares no `[project]`.
+    `[project].version` wins wherever a `[project]` table exists; otherwise a root
+    `VERSION` file (COMMITS.md).
     """
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
@@ -68,30 +59,14 @@ def declared_version(root: Path) -> str | None:
 def heading_problems(changelog: str) -> list[str]:
     """Return every structural fault in CHANGELOG.md's `## ` headings.
 
-    The version comparison above reads only the NEWEST heading and leaves everything
-    below it ungraded. A heading is not
-    decoration here: `newest_changelog_version` parses one, `/racecar-commit` appends
-    one per bump, and the brief cites them, so a malformed heading silently changes
-    what those read rather than failing loudly.
+    `newest_changelog_version` parses these headings, `bump_version.py --release` writes one
+    per release, and the brief cites them. Two faults:
 
-    Two faults, both cheap. A `## ` line that is neither
-    `[Unreleased]` nor `X.Y.Z - YYYY-MM-DD` is malformed — a typo'd date or a missing
-    separator makes a released section invisible to the regex, so the version check
-    skips past it to an older entry and passes. A version appearing twice is a
-    duplicate section: whichever copy is lower can never be reached by a reader
-    scanning downward for it, and one of the two is stale by definition.
-
-    The malformed-heading arm also catches a misplaced rename: a rename of
-    `## [Unreleased]` to a release heading that matches the occurrence inside the intro
-    PROSE, where the changelog documents its own format in backticks, instead of the
-    heading. That splices the release heading and its
-    entries into the middle of a sentence — where they sit indented behind a backtick and
-    are invisible to a line-anchored regex — and strands the tail of the sentence at
-    column 0 behind the `## [Unreleased]` it quoted, where it reads as a section
-    whose body is a paragraph about semver. The stranded tail is a `## ` line that is not
-    `[Unreleased]` and not a released entry, so it is flagged here; the displaced release
-    heading is caught independently, because the newest heading the file still exposes is
-    now an older version than the one declared.
+    - Malformed: a `## ` line that is not `X.Y.Z - YYYY-MM-DD`. A malformed release heading
+      is invisible to the regex, so the version check would pass on an older entry. A legacy
+      `## [Unreleased]` heading is not a fault: racecar no longer writes one, and the next
+      `--release` folds its entries into the section it opens (COMMITS.md "Releases").
+    - Duplicate: a version that appears twice.
     """
     problems: list[str] = []
     seen: dict[str, int] = {}
@@ -102,7 +77,7 @@ def heading_problems(changelog: str) -> list[str]:
         if match is None:
             problems.append(
                 f"CHANGELOG.md:{lineno}: malformed heading `## {heading}` — "
-                "expected `## [Unreleased]` or `## X.Y.Z - YYYY-MM-DD`"
+                "expected `## X.Y.Z - YYYY-MM-DD`"
             )
             continue
         version = match.group(1)
@@ -139,29 +114,20 @@ def not_graded(
 ) -> str | None:
     """Return why the version comparison does not apply to `root`, or None when it does.
 
-    The one home for "this repo has nothing to compare". Three states qualify, and none
-    of them is a defect this checker gets to declare — each is either already graded
-    elsewhere or explicitly permitted by canon:
+    Three states qualify:
 
-      - **No CHANGELOG.md.** PACKAGING.md section 8 makes the file RECOMMENDED, not
-        required, and check_packaging already reports its absence as a Finding. A second
-        report here would be a second home for one rule, and a harder one than the rule.
-      - **No version home.** check_packaging already reports a missing
-        `[project].version` as a Blocker. Same reason.
-      - **No released section yet.** A repo before its first release carries only
-        `## [Unreleased]`, which shared/COMMITS.md "One changelog section per bump"
-        describes as the correct state for a commit that bumps nothing. There is no
-        released heading for the declared version to disagree with.
+      - No CHANGELOG.md. The file is recommended, not required (PACKAGING.md section 8);
+        check_packaging reports its absence.
+      - No version home. check_packaging reports a missing `[project].version`.
+      - No released section yet. A repo before its first release has none; the first
+        `bump_version.py --release` writes it (COMMITS.md "Releases").
 
-    Structural grading is deliberately NOT gated on any of this: `heading_problems` runs
-    against whatever CHANGELOG.md exists, so a pre-release repo still has its headings
-    checked. Only the version comparison is skipped, and visibly — a silent skip reads as
-    a pass, which is how a gate quietly stops gating.
+    `heading_problems` still runs against whatever CHANGELOG.md exists; only the version
+    comparison is skipped, and the skip is reported.
 
-    `precomputed`, an optional `(version, changelog_text)` pair, lets `main()` thread a
-    single read of `pyproject.toml` and `CHANGELOG.md` through this, `problem`, and
-    `heading_problems` instead of each re-deriving it. A call site that passes only
-    `root` reads both files itself.
+    `precomputed`, an optional `(version, changelog_text)` pair, lets `main()` read
+    `pyproject.toml` and `CHANGELOG.md` once. A call site that passes only `root` reads
+    both files itself.
     """
     version, changelog_text = _read(root, precomputed)
     if version is None:
@@ -192,7 +158,7 @@ def problem(
     if top != version:
         return (
             f"the declared version is {version} but the newest CHANGELOG.md entry "
-            f"is {top}; add a {version} entry"
+            f"is {top}; a release writes both together (bump_version.py --release)"
         )
     return None
 
@@ -200,11 +166,9 @@ def problem(
 def findings(root: Path) -> list[dict[str, str]]:
     """Everything this check has to say about `root`. Prints nothing.
 
-    Keys are `level` — `error` for something that fails the gate, `info` for something
+    Keys are `level` — `error` for something that fails the check, `info` for something
     that is merely worth saying — and `message`. An empty list means a clean repo.
-
-    `pyproject.toml` and `CHANGELOG.md` are each read once for the whole run and the
-    result threaded through, rather than re-derived by each helper.
+    `pyproject.toml` and `CHANGELOG.md` are each read once.
     """
     precomputed = _read(root, None)
     _, changelog_text = precomputed
@@ -230,7 +194,7 @@ def findings(root: Path) -> list[dict[str, str]]:
 
 
 def render(records: list[dict[str, str]]) -> str:
-    """The report `main` prints, built from `findings`. One home for the format."""
+    """The report `main` prints, built from `findings`."""
     return "\n".join(f"check_changelog: {r['message']}" for r in records)
 
 

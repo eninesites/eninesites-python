@@ -32,10 +32,9 @@ def _argument(row: Row, g: Graph, flag: str) -> dict[str, Any] | None:
 def check_param_use(row: Row, g: Graph) -> list[Answer]:
     """Does each param's node say how this verb takes it: required, and flag or positional?
 
-    `required` and `position` are the node's claims about the code, so they are graded the way
-    `type:` is, against what argparse builds. One node serves every verb that takes the word,
-    so a word taken two ways -- required here, optional there -- has a node that is wrong for
-    one of them, and that is reported rather than chosen between.
+    `required` and `position` are checked against what argparse builds, as `type:` is. One
+    node serves every verb that takes the word, so a word taken two ways (required here,
+    optional there) is reported.
     """
     out: list[Finding] = []
     agreed: list[str] = []

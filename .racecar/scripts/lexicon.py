@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
 """The lexicon: racecar's graph of named artifacts, and the one tool that grades it.
 
-`docs/lexicon/` holds every NAMED thing racecar ships or borrows — nouns, verbs, params,
-nodes, keys, artifacts, facts. `architecture/` holds the IDEAS. The line between them is
-whether an authority fixes the name: Ansible could rename `playbook` tomorrow and racecar
-would follow, so `playbook` is a lexicon word; nobody can rename idempotence-the-property,
-so P-05's argument is architecture.
+`docs/lexicon/` holds every named thing racecar ships or borrows: nouns, verbs, params,
+nodes, keys, artifacts, facts. `architecture/` holds the ideas. A name belongs in the
+lexicon when an authority fixes it: Ansible could rename `playbook`, so `playbook` is a
+lexicon word.
 
-**The lexicon is many graphs in one, demarcated by `domain:`.** `--domain` does not filter
-rows, it projects a subgraph out. A word both domains use is the single vertex where the two
-meet, which is the whole reason this is one tree and not three: separate trees cannot share a
-vertex, and `host` would exist twice.
+The lexicon is many graphs in one, demarcated by `domain:`. `--domain` projects a subgraph
+out; a word two domains use is the single vertex where they meet.
 
-`domain:` records who FIXES a word, not who mentions it. Borrowing a word into racecar's own
-surface makes racecar a fixer of it too — once `racecar host` ships, what it does under that
-name is racecar's to keep stable — so a borrowed word racecar ships carries both, and its node
-owes a section each.
+`domain:` records who fixes a word, not who mentions it. A borrowed word racecar ships on
+its own surface carries both domains, and its node owes a section for each.
 
 A node's kind is its frontmatter declaration, never its directory: flag nodes carry
 `kind: param`.
@@ -25,12 +20,11 @@ A node's kind is its frontmatter declaration, never its directory: flag nodes ca
     lexicon create   declare a noun, verb or param, or put one reported tuple into canon
     lexicon derive   the entries the cli implements and the lexicon lacks, as create commands
 
-Delivered to adopters, so it imports no `racecar` package: an adopter carries this checker
-without carrying the library it grades.
+Delivered to adopters, so it imports no `racecar` package.
 
-**The implementation is `lib/lexicon/`**, one module per verb (`_check`, `_list`, `_create`,
-`_derive`), each with a `main` over the values this file's parser produced. This file is the
-command line over them and nothing else, the shape `graph.py` and `surface.py` have.
+The implementation is `lib/lexicon/`, one module per verb (`_check`, `_list`, `_create`,
+`_derive`), each with a `main` over the values this file's parser produced. This file is
+only the command line over them, as `graph.py` and `surface.py` are.
 
 Complexity: O(P log P + F*D + T*L), P = lexicon nodes (one frontmatter parse each, memoized
 by (base, subdir)), F*D = flag spellings x declaration sites from one cached CLI audit,
@@ -89,8 +83,7 @@ def _add_common(sub: argparse.ArgumentParser) -> None:
 def parser(prog: str = "lexicon.py") -> argparse.ArgumentParser:
     """The command line, for this script and for every route that wraps it.
 
-    One parser, so `python -m racecar.lexicon` offers exactly these flags with exactly
-    this help: a wrapper that built its own would drift from it one word at a time.
+    `python -m racecar.lexicon` uses this parser, so both routes offer the same flags and help.
     """
     built = _cli.NounParser(prog=prog, description=__doc__.splitlines()[0])
     phases = built.add_subparsers(dest="phase")
@@ -168,9 +161,8 @@ def parser(prog: str = "lexicon.py") -> argparse.ArgumentParser:
     )
     _add_common(create)
     create.add_argument("--apply", action="store_true", help="do the work for real")
-    # One of the two forms is required, and argparse says so: with neither, the verb's
-    # help and `needs --noun or --tuple` rather than a refusal (arch-python/CLI.md B2).
-    # With both, it refuses rather than silently dropping `--tuple`.
+    # One of the two forms is required: with neither, argparse prints the verb's help and
+    # `needs --noun or --tuple` (arch-python/CLI.md B2). With both, it refuses.
     form = create.add_mutually_exclusive_group(required=True)
     form.add_argument(
         "--tuple",
@@ -214,9 +206,8 @@ def parser(prog: str = "lexicon.py") -> argparse.ArgumentParser:
         "derive",
         help="The entries the cli implements and the lexicon lacks, as create commands",
     )
-    # Not `_add_common`: `--domain` and `--all` pick a projection to grade, and derive
-    # grades nothing. The same four flags as `racecar.lexicon derive`, so the two routes are
-    # one command.
+    # Not `_add_common`: derive checks no projection, so it takes no `--domain` or `--all`.
+    # The same four flags as `racecar.lexicon derive`.
     derive_verb.add_argument(
         "--root", type=Path, default=None, help="repo to act on (default: .git walk-up)"
     )
@@ -258,9 +249,7 @@ def main(argv: list[str] | None = None, prog: str = "lexicon.py") -> int:
             print("[]")
         return OK
 
-    # A table rather than a compare chain: a verb is one entry, which is the same reason the
-    # checks are a loop over a list. `check` is the default because it is what a bare
-    # invocation of this script means.
+    # `check` is the default: it is what a bare invocation means.
     dispatch = {
         "list": lambda: _list.main(
             lexicon, selected, kind=args.kind, as_json=args.json, output=args.output
@@ -298,8 +287,7 @@ def main(argv: list[str] | None = None, prog: str = "lexicon.py") -> int:
             )
         )
     except LexiconError as err:
-        # Every verb, not just `check`. A bad `--tuple` reaching the top as a traceback
-        # would tell a caller what line raised and not what they typed wrong.
+        # Every verb: a bad `--tuple` is reported as what was typed, not as a traceback.
         print(text.cannot_run(err), file=sys.stderr)
         return UNMET
 

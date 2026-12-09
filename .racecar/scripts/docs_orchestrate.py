@@ -2,9 +2,8 @@
 """The docs orchestrator: run the deterministic doc pipeline, in dependency order.
 
 Single entry point for the mechanical backbone of ``/racecar-docs``
-(``docs-orchestrator/ORCHESTRATION.md``). It COMPOSES the existing checkers —
-it re-implements none of them — and runs them as staged gates in the order the
-orchestration sequence prescribes:
+(``docs-orchestrator/ORCHESTRATION.md``). It composes the existing checkers and runs
+them as staged gates in this order:
 
     1. manifest        check_required_docs.py
     2. content-blind   check_content_blind.py
@@ -13,16 +12,12 @@ orchestration sequence prescribes:
                        lexicon.py
     5. brief           check_brief.py
 
-The GENERATIVE steps of the sequence (stub a missing doc, regenerate the
-machine spine via the llm-summary and surface-doc generators) require judgment
-and are the agent's to drive per ORCHESTRATION.md; this backbone is the
-deterministic report-and-gate half (R-03: the gate is a script; the model
-authors). It collects every stage, prints one consolidated report, and returns
-a single exit code (1 if any gate failed).
+The generative steps (stub a missing doc, regenerate the machine spine) are the agent's
+to drive per ORCHESTRATION.md. This collects every stage, prints one consolidated
+report, and returns a single exit code (1 if any gate failed).
 
-Checker resolution is location-agnostic so the orchestrator runs both in
-racecar's own tree (checkers under the lens dirs) and in an adopter repo
-(checkers synced flat into ``<root>/scripts``).
+Checkers are resolved in racecar's own tree (under the lens dirs) and in an adopter repo
+(synced flat into ``<root>/scripts``).
 
 Output:
   - A per-stage report; each checker's own output is passed through.
@@ -49,18 +44,10 @@ from lib.shared._root import find_repo_root
 # (stage, [checkers]) in dependency order. A checker is a filename, or a `(filename, *argv)`
 # tuple when it needs arguments. The filename is resolved against the search path; one that
 # resolves nowhere is reported skipped.
-#
-# The argv form exists because a flat tuple of NAMES cannot carry arguments:
-# `lexicon.py` would run with no subcommand (printing its help and exiting 0) while
-# `check` and `--all` would each be looked up as scripts and reported skipped, and the
-# stage would pass with the lexicon never graded through it.
 Checker = str | tuple[str, ...]
 PIPELINE: tuple[tuple[str, tuple[Checker, ...]], ...] = (
     ("manifest", ("check_required_docs.py",)),
-    # Cross-file content closure: the README against `config.toml`. A sibling rather
-    # than a branch inside `check_required_docs.py`, whose own docstring scopes it to
-    # the repo-root doc SPINE and whose complexity note records O(1) over a fixed path
-    # set -- folding this in would falsify both statements.
+    # Cross-file content closure: the README against `config.toml`.
     ("config-closure", ("check_config_closure.py",)),
     ("content-blind", ("check_content_blind.py",)),
     (
@@ -69,11 +56,8 @@ PIPELINE: tuple[tuple[str, tuple[Checker, ...]], ...] = (
             "check_docs.py",
             "check_doc_graph.py",
             "check_file_placement.py",
-            # Grades the lexicon: every corpus the join yields, so the delivered ontology's
-            # kinds are graded here too. `ontology.py` and `topology.py` are deliberately
-            # absent -- they are libraries this one imports, with no command line of their
-            # own, and a pipeline row that ran them would report `ok` for having done
-            # nothing.
+            # Grades the lexicon over every corpus the join yields. `ontology.py` and
+            # `topology.py` have no command line of their own.
             ("lexicon.py", "check", "--all"),
         ),
     ),
@@ -81,11 +65,8 @@ PIPELINE: tuple[tuple[str, tuple[Checker, ...]], ...] = (
 )
 
 
-#: A stage that applies only where the repo holds what it grades, with the reason it does
-#: not apply elsewhere. The brief is optional (docs-orchestrator/ORCHESTRATION.md: its
-#: absence is never a finding), and racecar.mk's `docs` target skips `check_brief.py`
-#: without one; running it anyway would fail every adopter with no brief on "no brief
-#: found".
+#: A stage that applies only where the repo holds what it grades. The brief is optional
+#: (docs-orchestrator/ORCHESTRATION.md).
 def _has_brief(root: Path) -> bool:
     """Whether the repo holds a brief under `docs/summary/`."""
     return any((root / "docs" / "summary").glob("*.md"))
@@ -106,12 +87,9 @@ def _adopted(root: Path) -> bool:
     return (root / ".racecar").is_dir()
 
 
-#: Checkers that grade racecar's OWN doc conventions -- the required doc set and its
-#: frontmatter, the `pnode` graph, the markdown placement whitelist -- rather than a fact
-#: about any repo's docs. Run from racecar's checkout against a repo that never adopted
-#: racecar (`racecar --root <repo> check`), they would report a convention the repo never
-#: took on, so there they do not apply. Every adopter has `.racecar/`, so in an adopter
-#: they always run. Broken links and cited paths (`check_docs.py`) apply everywhere.
+#: Checkers that grade racecar's own doc conventions (the required doc set and its
+#: frontmatter, the `pnode` graph, the markdown placement whitelist). They apply only in
+#: a repo with `.racecar/`. `check_docs.py` applies everywhere.
 APPLIES_TO_CHECKER: dict[str, tuple[Callable[[Path], bool], str]] = {
     name: (
         _adopted,
@@ -198,15 +176,12 @@ def print_pipeline() -> int:
 
 def findings(repo_root: Path) -> list[dict[str, str]]:
     """One record per checker the pipeline reached, in stage order. Prints nothing.
+    Keys are `stage`, `checker`, `status` and `output`. `status` is "ok", "failed",
+    "error" or "absent". "error" is a checker that exited 2: it could not run, which is
+    not a finding. "absent" is not a failure: the repo did not receive a checker, or holds
+    nothing a stage grades (`APPLIES`). An absent stage's `output` says why.
 
-    Keys are `stage`, `checker`, `status` and `output`. `status` is "ok", "failed"
-    or "absent"; "absent" is not a failure, it is how applicability is expressed —
-    a repo that did not receive a checker, or holds nothing a stage grades (`APPLIES`),
-    has no gate of that kind to fail. An absent stage's `output` says why.
-
-    This returns the run rather than printing it so a caller other than this file's
-    own command line can have the results. `main` below renders exactly this, so the
-    two cannot drift; `racecar.docs.api.check` calls this directly.
+    `main` renders exactly this; `racecar.docs.api.check` calls this directly.
     """
     dirs = search_dirs(repo_root)
     out: list[dict[str, str]] = []
@@ -236,7 +211,7 @@ def findings(repo_root: Path) -> list[dict[str, str]]:
                 {
                     "stage": stage,
                     "checker": name,
-                    "status": "failed" if code else "ok",
+                    "status": "error" if code == 2 else "failed" if code else "ok",
                     "output": text,
                 }
             )
@@ -257,17 +232,19 @@ def render(records: list[dict[str, str]]) -> str:
         else:
             lines.append(r["output"].rstrip("\n"))
     failures = sum(1 for r in records if r["status"] == "failed")
+    errors = sum(1 for r in records if r["status"] == "error")
+    summary = [f"{failures} gate(s) failed"] if failures else []
+    summary += [f"{errors} could not run"] if errors else []
     lines.append("")
-    lines.append(
-        "docs_orchestrate: OK"
-        if not failures
-        else f"docs_orchestrate: {failures} gate(s) failed"
-    )
+    lines.append(f"docs_orchestrate: {', '.join(summary) or 'OK'}")
     return "\n".join(lines)
 
 
 def failed(records: list[dict[str, str]]) -> int:
-    """1 when any checker in the run failed, else 0. The exit code a surface uses."""
+    """The exit code a surface uses: 2 when a checker could not run, else 1 when one
+    failed, else 0."""
+    if any(r["status"] == "error" for r in records):
+        return 2
     return 1 if any(r["status"] == "failed" for r in records) else 0
 
 

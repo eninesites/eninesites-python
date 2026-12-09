@@ -10,20 +10,15 @@ names each:
   leftovers through that parser's own `error()`.
 - **A missing required argument is reported as argparse's `the following arguments are
   required`.** `VerbParser` names it in the form's own words instead: the verb's help on
-  stderr, then `<prog>: needs <arguments>` as the last line, exit 2. Nothing ran, so the exit
-  code says so, and a script or a scheduler never reads a command that did not run as one
-  that succeeded (`architecture/R09-surfaces`). An unknown argument on the same command line
-  wins: a caller that typed a flag the verb does not have asked for something it cannot do,
-  so that is what is reported.
+  stderr, then `<prog>: needs <arguments>` as the last line, exit 2. An unknown argument on
+  the same command line is reported first.
 - **An unknown verb is reported as `argument phase: invalid choice`.** `phase` is where a node
   stores the chosen verb, an internal name the lexicon matches schemas on. `NounParser` tells
   the reader `unknown verb 'chek'; did you mean 'check'?` instead, or lists the verbs.
 
-Every other usage error keeps exit 2. The reader gets the full help rather than argparse's
-one-line usage, because the usage line lists the valid set and never says what any of it
-does, and then argparse's own message as the last line, so what went wrong is named where
-the eye lands after the help. argparse's messages are matched on its own templates,
-translated the way argparse translates them, never on English text.
+Every other usage error keeps exit 2: the full help, then argparse's own message as the last
+line. argparse's messages are matched on its own templates, translated the way argparse
+translates them, never on English text.
 
 The shape is `NounParser` for a node, `VerbParser` for each verb and for a parser without
 verbs, `mark_subparsers` and `parse_args(parser, argv)`, the names an adopter's CLI
@@ -39,6 +34,7 @@ import contextlib
 import copy
 import difflib
 import io
+import os
 import sys
 from collections.abc import Callable, Iterable
 from gettext import gettext
@@ -58,11 +54,27 @@ ONE_OF = gettext("one of the arguments %s is required").split("%s", maxsplit=1)
 #: Where a verb's parser records itself on the namespace when argparse chooses it.
 _CHOSEN = "_cli_verb_parser"
 
+#: Set by the installed launcher (`install_cli.py`) to `<pkg> <pid>`.
+LAUNCHER_ENV = "RC_CLI"
+
+
+def spelled(module: str, *words: str) -> str:
+    """The command that runs `module` with `words`, spelled the way this process was started.
+
+    `python -m acme.alias create` by default. In the process the installed launcher started
+    for `acme`, `acme alias create`: the launcher sets `RC_CLI` to `<pkg> <pid>` with its own
+    shell's pid and `exec`s Python, which keeps that pid. A child process (an audit probe, a
+    transcript run) has another pid and was started with `python -m`, so it says so.
+    """
+    named = os.environ.get(LAUNCHER_ENV, "").split()
+    parts = module.split(".")
+    if len(named) == 2 and named[1] == str(os.getpid()) and parts[0] == named[0]:
+        return " ".join([*parts, *words])
+    return " ".join([f"python -m {module}", *words])
+
 
 #: Section order and heading for a grouped listing (`print_commands(kinds=...)`). The
-#: write heading names no flags: which flags a verb takes follows from its own plan/act
-#: default (CLI.md), so a heading shared by every write verb cannot state them, and this
-#: text prints to operators wherever the module is copied.
+#: write heading names no flags: each write verb's flags follow its own plan/act default.
 SECTIONS: tuple[tuple[str, str], ...] = (
     ("read", "Read-only (no writes):"),
     ("write", "Writes:"),
@@ -80,20 +92,18 @@ def print_commands(
 ) -> None:
     """Render a node's listing: its contained nouns, then its own verbs.
 
-    Each discovery node still exposes its own `_print_commands()` (the symbol is the
-    architecture, and a child may not inherit it from a parent), but the identical
-    rendering lives here once. Every line is a full `python -m ...` invocation, runnable
-    as printed, which argparse's bare verb names are not.
+    Every line is a full invocation, runnable as printed and spelled the way this process was
+    started (`spelled`): `python -m <pkg>.<noun>`, or under the installed launcher `<pkg> <noun>`.
 
     Flat by default. With `kinds`, a `name -> key` map covering every noun and verb, the
     entries are grouped under `sections` in `sections` order, empty groups skipped, so a
     verb that writes is visibly apart from one that only reads. An entry missing from
     `kinds`, or keyed outside `sections`, raises: a new verb cannot silently drop out.
     """
-    rows = [(n, f"python -m {pkg}.{n}", d) for n, d in nodes]
-    rows += [(n, f"python -m {pkg} {n}", d) for n, d in verbs or []]
+    rows = [(n, spelled(f"{pkg}.{n}"), d) for n, d in nodes]
+    rows += [(n, spelled(pkg, n), d) for n, d in verbs or []]
     width = max((len(path) for _, path, _ in rows), default=0)
-    print(f"python -m {pkg}\n")
+    print(spelled(pkg) + "\n")
     if kinds is None:
         for index, (_, path, desc) in enumerate(rows):
             if index == len(nodes) and nodes:
@@ -122,9 +132,7 @@ def print_commands(
 class _Verbs:
     """A subparsers action that fills `help=` from the node's `subcommands()` table.
 
-    Deliberately not a subclass of argparse's private `_SubParsersAction`: that class is
-    undocumented and its constructor signature has changed between Python versions. This
-    wraps the action argparse built and forwards the one call a node makes.
+    It wraps the action argparse built and forwards the one call a node makes.
     """
 
     def __init__(
@@ -144,9 +152,7 @@ class _Verbs:
     def add_parser(self, name: str, **kwargs: Any) -> argparse.ArgumentParser:
         """Add a verb, taking its `help=` from `subcommands()`.
 
-        An explicit `help=` is refused rather than merged. Accepting one would make the
-        second home this class exists to remove, and it would do it silently, in the
-        one node that wanted an exception.
+        An explicit `help=` is refused.
         """
         if "help" in kwargs:
             raise TypeError(
@@ -174,6 +180,21 @@ class VerbParser(argparse.ArgumentParser):
     and exits 2. stdout stays empty in every case, so under `--json` it never holds text.
     """
 
+    def __init__(self, *args: Any, module: str | None = None, **kwargs: Any) -> None:
+        """Build the parser; `module=` spells its `prog` the way this process was started.
+
+        `module="acme.alias"` gives `python -m acme.alias`, or `acme alias` under the installed
+        launcher (`spelled`). A verb's parser takes its `prog` from this one, so every usage,
+        help and error line follows. A `prog=` is used as given; both together are refused.
+        """
+        if module is not None:
+            if "prog" in kwargs:
+                raise TypeError(
+                    "pass module= or prog=, not both: module= spells the prog"
+                )
+            kwargs["prog"] = spelled(module)
+        super().__init__(*args, **kwargs)
+
     def error(self, message: str) -> NoReturn:
         """Answer a bad invocation: help, then what was wrong."""
         needed = None
@@ -190,29 +211,35 @@ class VerbParser(argparse.ArgumentParser):
 class NounParser(VerbParser):
     """A noun's top-level parser: its verbs are `VerbParser`s, and an unknown verb is named.
 
-    It also carries the node's CHILDREN. A node can have both sub-packages and verbs of its
-    own, and argparse only knows about the verbs — so `python -m racecar.package` lists
-    `arch` and `docs` while a bare `python -m racecar.package -h` would not, and the
-    second is the one a reader reaches for. Pass `nodes=commands()` and the same entries
-    appear in both places, rendered from the one function that declares them.
+    It also lists the node's sub-nouns: pass `nodes=commands()` and `-h` shows them in the
+    epilog, as the bare listing does.
     """
 
     def __init__(
         self,
         *args: object,
         nodes: list[tuple[str, str]] | None = None,
+        module: str | None = None,
         **kwargs: object,
     ) -> None:
-        """Build the parser, folding `nodes` into the epilog when the node has children."""
+        """Build the parser, folding `nodes` into the epilog when the node has children.
+
+        With `module=`, each child is spelled from it (`spelled`); with a `prog=` alone, each
+        child is that prog with `.<child>` appended, as before.
+        """
         self._verb_action: argparse._SubParsersAction[argparse.ArgumentParser] | None
         self._verb_action = None
         if nodes:
             prog = str(kwargs.get("prog", ""))
-            width = max(len(n) for n, _ in nodes)
-            listed = "\n".join(f"  {prog}.{n.ljust(width)}   {d}" for n, d in nodes)
+            paths = [
+                (spelled(f"{module}.{n}") if module else f"{prog}.{n}", d)
+                for n, d in nodes
+            ]
+            width = max(len(path) for path, _ in paths)
+            listed = "\n".join(f"  {path.ljust(width)}   {d}" for path, d in paths)
             kwargs["epilog"] = f"contained nodes:\n{listed}"
             kwargs["formatter_class"] = argparse.RawDescriptionHelpFormatter
-        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        super().__init__(*args, module=module, **kwargs)
 
     def add_subparsers(self, **kwargs: Any) -> Any:
         """Add the verbs, as `VerbParser`s unless told otherwise, and remember them."""
@@ -223,16 +250,12 @@ class NounParser(VerbParser):
     def verbs(self, declared: list[tuple[str, str]], **kwargs: Any) -> _Verbs:
         """Add the verbs with each one's `help=` taken from `subcommands()`.
 
-        `subcommands()` and `sub.add_parser(..., help=...)` are two places to write the
-        same sentence. Passing the table here makes `subcommands()` the one home. An
-        `add_parser` for a verb the table does not declare raises `KeyError` while the
-        parser is being built — which `check_cli_commands` already does on every node,
-        so the undeclared-verb case fails a gate rather than shipping.
+        An `add_parser` for a verb the table does not declare raises `KeyError` while the
+        parser is built.
         """
         return _Verbs(self.add_subparsers(**kwargs), dict(declared))
 
-    # argparse's own three overloads, restated so the override accepts every call the base
-    # does; pylint compares each stub with the base signature and cannot see they are one.
+    # argparse's three overloads, restated so the override accepts every call the base does.
     # pylint: disable=arguments-differ,signature-differs
     @overload
     def parse_args(
@@ -318,17 +341,14 @@ def parse_args(
     The node's own parser answers when no verb was chosen. The attribute naming the chosen
     verb's parser is dropped before the namespace leaves here.
 
-    An unknown argument is looked for FIRST, with every requirement relaxed. argparse checks
-    for a missing required argument inside `parse_known_args`, before it returns the ones it
-    did not recognise, so a single parse takes `show --bogus` to B2's `needs` line and
-    never mentions `--bogus`. The cost is a second parse, and no `type=` in racecar
-    opens a file.
+    An unknown argument is looked for first, in a parse with every requirement relaxed,
+    because argparse reports a missing required argument before the unrecognised ones. The
+    parse runs twice, so no `type=` may open a file.
     """
     argv = list(sys.argv[1:] if argv is None else argv)
     relaxed = _relax(parser, set())
-    # The relaxed pass only LOOKS for unknown arguments. Anything it would print or exit on
-    # -- `--help`, a bad value, an unknown verb -- is discarded and left to the real pass,
-    # because a usage printed now shows every required argument as optional.
+    # The relaxed pass only looks for unknown arguments. Anything it would print or exit on
+    # is discarded and left to the real pass, whose usage shows required arguments as such.
     try:
         with (
             contextlib.redirect_stdout(io.StringIO()),
@@ -365,8 +385,7 @@ def run(
     With no verb it describes and acts on nothing (CLI.md B1): `listing` when the noun has
     sub-nouns, its help otherwise. A verb runs as the `func` its parser was bound to. An
     exception of type `refusal` (the package's `ApiError`) has its message handed to `error`
-    and its `exit_code` returned, 2 when it carries none. Shared here because every noun's
-    `main` is this and nothing else; each noun keeps its own two-line `main` that calls it.
+    and its `exit_code` returned, 2 when it carries none.
     """
     args = parse_args(parser, argv)
     if args.phase is None:

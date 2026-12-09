@@ -1,8 +1,7 @@
 """Every surface verb's text view, rendered from the record the verb returns.
 
-The one home of what a person reads. `scripts/surface.py` and `python -m racecar.surface`
-both reach a verb's `main`, which gathers the record and hands it here, so the two routes
-print the same lines because only this module makes them. `--json` prints the record itself.
+`scripts/surface.py` and `python -m racecar.surface` both reach a verb's `main`, which hands
+its record here. `--json` prints the record itself.
 Each function returns the lines for one stream; the verb's `main` says which stream.
 
 Complexity: O(R) in the record's rows
@@ -83,8 +82,7 @@ def upgrade_tally(result: dict[str, list[dict[str, str]]]) -> str:
 def upgrade_warning(result: dict[str, list[dict[str, str]]]) -> str | None:
     """`upgrade`'s closing WARNING when the cli still does not conform, else None.
 
-    Skipping the judgment work is allowed, so this warns and does not stop anything; it
-    says what not conforming costs, because the cost arrives later and elsewhere.
+    It warns and stops nothing.
     """
     left = len(result["remaining"])
     if not left:
@@ -117,17 +115,16 @@ def check_json(found: list[dict[str, Any]]) -> list[str]:
         said = {True: "json", False: "not json", None: "nothing"}[r["json"]]
         if r["exit"] is None:
             said = "not run"
+        elif r["needs"]:
+            said = "needs " + ", ".join(r["needs"])
         name = f"{r['noun']} {r['verb']}"
         out.append(f"  {name:<{width}}  {said:<8}  exit {r['exit']}")
     return out
 
 
-def check_json_tally(found: list[dict[str, Any]], failed: int) -> str:
-    """`check-json`'s stderr line: how many of the commands run printed no JSON."""
-    return (
-        f"surface: {failed} of {sum(r['exit'] is not None for r in found)} "
-        "run did not print JSON under --json"
-    )
+def check_json_tally(judged: int, failed: int) -> str:
+    """`check-json`'s stderr line: how many of the commands judged printed no JSON."""
+    return f"surface: {failed} of {judged} run did not print JSON under --json"
 
 
 def check_json_no_cli() -> str:

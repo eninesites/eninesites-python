@@ -1,14 +1,12 @@
 """check-json: what each command's `--json` actually returns, found by running it.
 
-`check` reads code and never runs it; this runs it. Every command in the repo's
-`surface.jsonl` is listed, and each one the spec marks `read` (a verb that changes nothing,
-`arch-python/SURFACES.md`) is run once, with `--json`, from the repo root. `read` says
+Every command in the repo's `surface.jsonl` is listed, and each one the spec marks `read`
+(a verb that changes nothing, `arch-python/SURFACES.md`) is run once, with
+`--json`, from the repo root. `read` says
 nothing about arguments: a verb that requires one answers a bare run with its help on stderr,
-`<prog>: needs <arguments>` as the last line, and exit 2 (`arch-python/CLI.md` B2). That is
-not the verb's output, so it gets no verdict, and the record says what the verb needs. A write or
-job verb is never run. A repo with no
-`surface.jsonl` has no such declaration, so its commands, read from the command tree its code
-builds, are listed and none is run.
+`<prog>: needs <arguments>` as the last line, and exit 2 (`arch-python/CLI.md` B2). That
+answer gets no verdict; the record says what the verb needs. A write or job verb is never run.
+In a repo with no `surface.jsonl`, the commands its code builds are listed and none is run.
 
 One record per command, `{noun, verb, json, exit, needs}`:
 
@@ -21,8 +19,7 @@ One record per command, `{noun, verb, json, exit, needs}`:
 - `needs`: the arguments B2 said the verb requires, read off its own `needs` line; `[]` when
   it answered without one, or was not run.
 
-Each command runs under the repo's own interpreter where it has one, since its code imports
-what that interpreter has.
+Each command runs under the repo's own interpreter where it has one.
 """
 
 from __future__ import annotations
@@ -112,6 +109,11 @@ def _probe(
     return _record(pair, parsed(done.stdout), done.returncode)
 
 
+def verdict(record: dict[str, Any]) -> bool:
+    """Whether a record gets a verdict: it ran, and did not stop for a missing argument."""
+    return record["exit"] is not None and not record["needs"]
+
+
 def _record(
     pair: tuple[str, str],
     printed: bool | None,
@@ -176,13 +178,14 @@ def main(
     if not cli:
         print(text.check_json_no_cli(), file=sys.stderr)
         return OK
-    failed = [r for r in found if r["exit"] is not None and r["json"] is not True]
+    failed = [r for r in found if verdict(r) and r["json"] is not True]
     if as_json:
         print(json.dumps(found, indent=2))
     else:
         for line in text.check_json(found):
             print(line)
-        print(text.check_json_tally(found, len(failed)), file=sys.stderr)
+        judged = sum(map(verdict, found))
+        print(text.check_json_tally(judged, len(failed)), file=sys.stderr)
     return FINDINGS if failed else OK
 
 

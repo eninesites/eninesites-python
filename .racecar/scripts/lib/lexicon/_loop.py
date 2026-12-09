@@ -1,8 +1,7 @@
 """The loop: every check, both directions, over the list of tuples.
 
-Registration and dispatch only. The checks themselves are in `_checks`; this holds what
-runs them, what a finding is worth, and how the answers become a report — so `_checks` can
-grow a method without this file changing, which is the whole claim the design makes.
+Registration and dispatch only. The checks are in `_checks`; this holds what runs them,
+what a finding is worth, and how the answers become a report.
 
 Complexity: O(C*R), C = registered checks, R = tuples; plus one sweep per reverse half
 """
@@ -19,29 +18,14 @@ from lib.lexicon._terms import read_terms, retirements, scan
 
 
 class Method(NamedTuple):
-    """One check, registered once, owing BOTH answers.
-
-    Every question this tool asks has two directions, and a check that answers one of them is
-    half a check:
+    """One check, registered once, owing both answers.
 
         is the lexicon in the surface?   — for each tuple, does the tree have it
         is the surface in the lexicon?   — for each thing the tree has, does a tuple name it
 
-    `undeclared_verbs` is the return leg of `implemented`; `undeclared_flags` is the
-    return leg of `flag-type`. Registered apart, one could ship and the other be
-    forgotten.
-
-    `forward` runs per tuple and is the loop's half. `reverse` is handed the whole graph and
-    sweeps the surface for what no tuple names — you cannot find a missing thing by iterating
-    the things you have.
-
-    BOTH are REQUIRED, and `NO_REVERSE` / `NO_FORWARD` are how a check says it has one. Each
-    sentinel takes a reason, so "this question has one direction" is a claim somebody wrote
-    down rather than a gap nobody noticed. The reason is itself checkable.
-
-    `severity` lives here rather than on a finding because it is a fact about the QUESTION, not
-    about an answer: a stub is a minor finding every time one is found, and deciding that
-    per-finding is how two callers come to disagree about what the same check means.
+    `forward` runs per tuple. `reverse` is handed the whole graph and sweeps the surface for
+    what no tuple names. Both are required; `NO_REVERSE` / `NO_FORWARD` declare a missing
+    direction with a reason. `severity` is a fact about the check, not about one finding.
     """
 
     name: str
@@ -51,11 +35,7 @@ class Method(NamedTuple):
 
 
 class NoReverse(NamedTuple):
-    """A check with one direction, and the reason it has one.
-
-    Not `None`. A missing second half and a deliberate absence look identical in code, and
-    telling them apart afterwards is impossible.
-    """
+    """A check with one direction, and the reason it has one."""
 
     why: str
 
@@ -68,10 +48,7 @@ def NO_REVERSE(why: str) -> NoReverse:  # pylint: disable=invalid-name
 class NoForward(NamedTuple):
     """A check with no per-tuple direction, and the reason it has none.
 
-    The mirror of `NoReverse`. `forward` is handed a tuple, a tuple is a command, and a
-    command's nodes declare this repo's own domain by construction. A question about a
-    WORD -- does any node disown a domain whose CLI ships that word -- is asked of the
-    corpus, not of a command, and `reverse` is the leg that sweeps the corpus.
+    The mirror of `NoReverse`, for a question asked of the corpus rather than of a command.
     """
 
     why: str
@@ -82,9 +59,7 @@ def NO_FORWARD(why: str) -> NoForward:  # pylint: disable=invalid-name
     return NoForward(why)
 
 
-# The whole of the growth story. A new check is ONE entry here; a new tuple, a new domain and
-# a new param are zero lines anywhere. Order is report order and nothing else — no method
-# depends on another having run.
+# A new check is one entry here. Order is report order; no method depends on another.
 METHODS: tuple[Method, ...] = (
     Method(
         "collision",
@@ -180,29 +155,19 @@ METHODS: tuple[Method, ...] = (
 
 
 def grade(g: Graph) -> list[Answer]:
-    """Every check, both directions, as ONE flat list of `(check, tuple, implemented, missing)`.
+    """Every check, both directions, as one flat list of `(check, tuple, implemented, missing)`.
 
-    One loop over the list of tuples for the forward half — is the lexicon in the surface —
-    then one sweep for the reverse — is the surface in the lexicon. A check supplies both or
-    says in its registration why it has one.
-
-    Flat, so a caller filters instead of walking a structure: every answer from every check in
-    one list, each carrying which check it came from. `grade` stamps that name, because it is
-    the one thing that knows which method it called.
-
-    A REVERSE answer's `row` is a tuple the lexicon does not have, synthesised from the
-    surface and feedable to `lexicon create --tuple`.
-
-    Answers with the same check, tuple and gaps are kept once: several tuples reach one node,
-    and a stubbed `param/strict.md` is one fact however many verbs declare `--strict`.
+    One loop over the tuples for the forward half, then one sweep for the reverse. `grade`
+    stamps each answer with its check's name. A reverse answer's `row` is a tuple the
+    lexicon does not have, synthesised from the surface and feedable to
+    `lexicon create --tuple`. Answers with the same check, tuple and gaps are kept once.
     """
     out: list[Answer] = []
     for method in METHODS:
         seen: dict[tuple[Row, tuple[str, ...]], Answer] = {}
         if not isinstance(method.forward, NoForward):
             for row in g.rows:
-                # A noun's own row is not a command to grade. Skipped here, once, so no
-                # per-verb check ever sees one.
+                # A noun's own row is not a command to grade.
                 if row.verb is None:
                     continue
                 for found in method.forward(row, g):
@@ -215,15 +180,11 @@ def grade(g: Graph) -> list[Answer]:
 
 
 def gaps(graded: list[Answer]) -> list[tuple[str, str]]:
-    """`(check, line)` for every DISTINCT gap any check found, in the order found.
+    """`(check, line)` for every distinct gap any check found, in the order found.
 
-    The one place an answer becomes a sentence. A method never formats for a surface, and a
-    surface never re-derives what a method found. `checked` reads the same gaps as records.
-
-    Deduplicated HERE and not in the answers, and the difference matters. Every tuple gets its
-    own answer even when several reach one node -- that is the data, and collapsing it would
-    lose which tuples were graded. A stubbed `param/strict.md` is still one fact, so the eight
-    verbs that declare `--strict` must not print it eight times.
+    The one place an answer becomes a sentence; `checked` reads the same gaps as records.
+    Deduplicated here, not in the answers, so each tuple keeps its own answer while a gap
+    several tuples reach prints once.
     """
     return [(check, str(gap)) for check, gap in _distinct(graded)]
 
@@ -240,9 +201,7 @@ def _distinct(graded: list[Answer]) -> list[tuple[str, Finding]]:
 def creatable(graded: list[Answer]) -> list[Row]:
     """Every tuple the lexicon does not have, from whichever check found it.
 
-    A reverse answer names something the surface has and the lexicon does not, so the report is
-    not only a complaint: `row` is the argument that closes it, ready for
-    `lexicon create --tuple <domain>/<noun>/<verb>`.
+    Each is ready for `lexicon create --tuple <domain>/<noun>/<verb>`.
     """
     reversed_checks = {
         method.name for method in METHODS if not isinstance(method.reverse, NoReverse)
@@ -258,10 +217,7 @@ def creatable(graded: list[Answer]) -> list[Row]:
 
 
 def one_directional() -> list[tuple[str, str]]:
-    """`(check, why)` for every check that answers only lexicon-to-surface.
-
-    Printed rather than hidden. "This question has one direction" is a claim.
-    """
+    """`(check, why)` for every check that answers only lexicon-to-surface."""
     return [
         (method.name, method.reverse.why)
         for method in METHODS
@@ -270,7 +226,7 @@ def one_directional() -> list[tuple[str, str]]:
 
 
 def severity_of(name: str) -> str:
-    """What a finding from `name` is worth. Read from the one place the check is registered."""
+    """What a finding from `name` is worth, as registered in `METHODS`."""
     for method in METHODS:
         if method.name == name:
             return method.severity
@@ -278,11 +234,7 @@ def severity_of(name: str) -> str:
 
 
 def by_severity(graded: list[Answer]) -> tuple[list[str], list[str]]:
-    """`(major, minor)` — the split every surface renders and `--strict` decides on.
-
-    Downstream of the loop and shaping nothing about it. A method never learns which of these
-    its gap lands in; that is declared beside the check and applied here.
-    """
+    """`(major, minor)`: the split every surface renders and `--strict` decides on."""
     major: list[str] = []
     minor: list[str] = []
     for check, gap in gaps(graded):
@@ -299,13 +251,8 @@ def _short(text: str, root: Path) -> str:
 def matrix(graded: list[Answer], root: Path | None = None) -> list[dict[str, Any]]:
     """Every tuple against every check, as records: the whole answer set, nothing summarised.
 
-    `grade` already returns one flat list; this is that list rendered for a reader, with the
-    tuple spelled the way `create --tuple` takes it so a row can be acted on rather than only
-    counted. Rows per run: checks x tuples, plus one per reverse answer.
-
-    Nothing is dropped and nothing is collapsed. A reader asking "which checks passed for
-    `arch check`" or "which tuples has any check nothing to say about" is filtering this, and
-    a view that only showed failures could answer neither.
+    The tuple is spelled as `create --tuple` takes it. Rows per run: checks x tuples, plus
+    one per reverse answer.
     """
     here = root if root is not None else Path.cwd()
     return [
@@ -335,8 +282,8 @@ class Checked(NamedTuple):
 def record(severity: str, subject: str, rule: str, message: str) -> dict[str, str]:
     """A finding as the record every racecar finding list uses (`racecar.lib._exit.Finding`).
 
-    Plain dict with the same four field names rather than an import of the class, because
-    this package is delivered to repos that never installed racecar.
+    A plain dict with the same four fields, because this package runs without racecar
+    installed.
     """
     return {"severity": severity, "subject": subject, "rule": rule, "message": message}
 
@@ -344,12 +291,11 @@ def record(severity: str, subject: str, rule: str, message: str) -> dict[str, st
 def checked(g: Graph, *, apply: bool = False) -> Checked:
     """Run the whole lexicon check once: every route that runs `check` calls this.
 
-    The loop's answers, graded by the severity each check registers; the per-noun half of
-    `implemented` (`findings`), where the repo declares a nounspace; prose that addresses a
-    command wrongly; both index tables; the retired terms; and a word this repo's own code
-    reserves with no node to explain it. `apply` writes what is
-    derivable: the index tables, and the frame of a word that cuts across. A fact found by two
-    of these is one record, reported once.
+    Covers the loop's answers, graded by registered severity; the per-noun half of
+    `implemented` (`findings`) where the repo declares a nounspace; prose that addresses a
+    command wrongly; both index tables; the retired terms; and flag clashes. `apply` writes
+    the index tables and the frame of a word that cuts across. Duplicate records are kept
+    once.
     """
     answers = grade(g)
     out: list[dict[str, str]] = []
@@ -366,7 +312,7 @@ def checked(g: Graph, *, apply: bool = False) -> Checked:
     extra: list[Finding] = []
     if g.kinds:
         extra += _checks.findings(g)
-    # CHANGELOG.md is a RECORD: it says what was true at the time and is never rewritten.
+    # CHANGELOG.md is a record and is never rewritten.
     extra += _checks.command_prose_findings(g, exempt=("CHANGELOG.md",))
     extra += _checks.check_index(g.lexicon, "param", "type", apply)
     extra += _checks.check_index(g.lexicon, "", "kind", apply)

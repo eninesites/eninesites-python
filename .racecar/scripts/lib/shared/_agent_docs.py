@@ -4,9 +4,6 @@
 Code's own auto-loaded name, and at a repo root holds only the line `@AGENTS.md`. The
 order is `(content, import)`, and `check_required_docs.py` reads it by position.
 
-Four checkers read it, one of them `check_packaging.py`'s opt-in, so it lives here rather
-than under any one noun.
-
 Complexity: O(1)
 """
 

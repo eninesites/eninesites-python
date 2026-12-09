@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..shared._constants import FORBIDDEN_LOCKFILES, FORBIDDEN_PYLINTRC
+from ..shared._root import django_roots
 from ._findings import Finding
 from ._shape import Shape
 
@@ -28,16 +29,18 @@ def check_forbidden_lockfiles(root: Path) -> list[Finding]:
 def check_forbidden_pylintrc(root: Path, shape: Shape | None = None) -> list[Finding]:
     """Flag a standalone pylint config file; pylint canon lives in pyproject.
 
-    Exempt for the flat `django` shape (SG3): its pyproject is a config-home, not a
-    library manifest, and `.pylintrc` (with pylint-django) is the idiomatic pylint
-    config home for a Django site. pylint natively supports both `.pylintrc` and
-    pyproject, so consolidating into pyproject is a racecar *preference* for packages,
-    not a rule to force onto Django's own layout (python/django > racecar).
+    Exempt for the `django` shape, whose `.pylintrc` is the Django site's pylint config home.
     """
     if shape is not None and shape.name == "django":
         return []
     findings: list[Finding] = []
-    for name in FORBIDDEN_PYLINTRC:
+    folders = shape.django_dirs if shape is not None else tuple(django_roots(root))
+    names = FORBIDDEN_PYLINTRC + [
+        f"{folder.relative_to(root).as_posix()}/.pylintrc"
+        for folder in folders
+        if folder != root
+    ]
+    for name in names:
         if (root / name).is_file():
             findings.append(
                 Finding(

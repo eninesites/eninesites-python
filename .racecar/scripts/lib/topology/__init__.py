@@ -1,20 +1,12 @@
 """The topology: declare a corpus's tier shape, walk the corpus by it, and grade the walk.
 
-`scripts/topology.py` is one command line over this and `racecar.graph.topology` is another,
-so a caller imports what it needs instead of loading a script by path to reach a function.
+Delivered whole into an adopter's `.racecar/scripts/lib/topology/`. `scripts/topology.py` and
+`racecar.graph.topology` are the command lines over it.
 
-Delivered WHOLE into an adopter's `.racecar/scripts/lib/topology/`, the same way `lib.lexicon`
-is: a package survives delivery exactly as a single file does.
+  `_check`  check a corpus's tier shape against the topology it declares
 
-One verb, one module, with a `main` that `scripts/topology.py` dispatches to:
-
-  `_check`  gate a corpus's tier shape against the topology it declares
-
-and beneath it `_walk`, the one chain the verb needs: the declaration, the walk that needs
-the declaration, and the grade that needs the walk (`check`, the graph and its errors,
-printing nothing). `lib.ontology` and `lib.graph` import the walk from there.
-
-Public names are re-exported here so `from lib.topology import load` works.
+`_walk` holds the declaration, the walk and the grade (`check`, which prints nothing).
+`lib.ontology` and `lib.graph` import the walk from there.
 
 Complexity: O(1) -- re-exports only
 """

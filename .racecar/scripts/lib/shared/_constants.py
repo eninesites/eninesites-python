@@ -4,23 +4,27 @@ from __future__ import annotations
 
 import re
 
+# The one home of the dev group. The library template's group and PACKAGING.md §6 restate it,
+# and tests/test_dev_group_has_one_list.py holds both equal to it.
 CANON_DEV_TOOLS = [
     "black",
     "isort",
-    # Pinned: racecar lints the files it delivers under this version, and a newer pylint
-    # reports on them what racecar never saw (pylint 4.1.2 with astroid 4.3.3 flagged
-    # W0102 in lib/surface/_conform.py). An adopter's lint must match racecar's. Move the
-    # pin here, in racecar's own pyproject and in the template together.
+    # Pinned so an adopter lints racecar's delivered files under the version racecar does.
+    # Move the pin here, in racecar's own pyproject, in the template and in racecar.mk's
+    # install-dev together.
     "pylint==4.0.9",
     "pylint-pytest",
     "mypy",
-    "pytest",
+    # Below 9.2 until pylint-pytest catches up: 9.2 renamed a private it reads, and the
+    # test-profile pylint run racecar.mk makes dies on every test file.
+    "pytest<9.2",
     "pytest-cov",
     "pip-audit",
     "import-linter",
     "pre-commit",
     "validate-pyproject",
     "pyyaml",
+    "types-PyYAML",  # mypy stubs for pyyaml: the delivered scripts import yaml
     "pytest-xdist",  # parallel test workers; inert until PYTEST_ARGS enables -n (PACKAGING.md §6)
 ]
 
@@ -31,30 +35,23 @@ CANON_DEV_TOOLS = [
 # choice. Asserted only when the repo is Django.
 CANON_DJANGO_TOOLS = ["djhtml", "pylint-django"]
 
-CANON_REQUIRES_PYTHON = ">=3.12"
+CANON_REQUIRES_PYTHON = ">=3.12,<3.15"
 CANON_BLACK_TARGET = ["py312"]
 CANON_ISORT_PROFILE = "black"
-# >=77 is the PEP 639 floor, not a version-chasing bump: below it `[project].license`
-# as an SPDX expression is rejected and `license-files` is ignored, so a repo cannot
-# state its license in the one place tooling reads. Build-time only -- pip fetches the
-# backend in an isolated environment, so the floor costs an adopter nothing at runtime.
+# >=77 is the PEP 639 floor: below it an SPDX `[project].license` is rejected and
+# `license-files` is ignored. Build-time only.
 CANON_BUILD_REQUIRES = ["setuptools>=77"]
 CANON_BUILD_BACKEND = "setuptools.build_meta"
 
-# NOTE: racecar asserts NOTHING about [tool.pylint."MESSAGES CONTROL"].disable. There is no
-# required set and no forbidden set, by design. Which pylint messages a repo suppresses is the
-# owner's call, and a checker that graded it would make racecar the decider on a judgement that
-# is not its to make (shared/OWNERSHIP.md: tooling enables design and confirms correctness;
-# responsibility stays with the owner). racecar advises through what it SCAFFOLDS -- see
-# templates/classic/library-pyproject.toml -- and a scaffolded default is a starting point the
-# owner edits, not a rule enforced forever.
-#
-# What is asserted about pylint is config LOCATION, not content: no standalone .pylintrc
-# (FORBIDDEN_PYLINTRC below), because tool config has one home. That is a structural rule about
-# where a decision is recorded, not a ruling on the decision.
+# racecar asserts nothing about [tool.pylint."MESSAGES CONTROL"].disable: which messages a
+# repo suppresses is the owner's call.
 # Standalone pylint config files — forbidden; config lives in the library
 # pyproject [tool.pylint] (PACKAGING.md, "pylint canon" + §7).
-FORBIDDEN_PYLINTRC = [".pylintrc", "pylintrc", "src/.pylintrc", "server/.pylintrc"]
+FORBIDDEN_PYLINTRC = [
+    ".pylintrc",
+    "pylintrc",
+    "src/.pylintrc",
+]  # plus each Django folder's
 
 # Forbidden top-level [tool.<key>] blocks (per §1 §2).
 FORBIDDEN_TOOL_KEYS = {"uv", "ruff", "poetry", "pdm"}
@@ -73,24 +70,28 @@ REQUIRED_PRECOMMIT_HOOKS = {
     "file-placement",
 }
 
-# Package-only hooks: they audit library-package structure and have nothing to act on
-# in the flat `django` shape (a config-home site, not a package) — no import-linter
-# contracts, no [project] to validate, no src-package upward-imports. Exempted from the
-# required set for that shape (SG3), the same reasoning that skips its library-pyproject
-# audit. The rest of REQUIRED_PRECOMMIT_HOOKS (format, doc-coherence, placement)
-# is shape-independent and stays required.
+# Package-only hooks: they audit library-package structure, so the flat `django` shape is
+# exempt from them (SG3). The rest of REQUIRED_PRECOMMIT_HOOKS stays required.
 PACKAGE_ONLY_PRECOMMIT_HOOKS = {
     "import-linter",
     "validate-pyproject",
     "no-upward-imports-in-business-modules",
 }
 
-# Make variables retired by a canon rename. A repo-owned scaffold file is not content-synced,
-# so a stale reference survives a racecar upgrade: the import-linter hook body calls
-# `make -s print-<VAR>`, and a retired <VAR> resolves to empty, silently dropping the server
-# root from PYTHONPATH.
-# Map each retired name to its current replacement; the precommit check flags any occurrence.
-RETIRED_MAKE_VARS = {"DJAPP": "SERVER"}
+# Make variables racecar.mk no longer defines, each mapped to its replacement, or to "" when
+# racecar.mk now derives the value and nothing replaces it. A repo-owned file is not synced, so
+# a retired `$(VAR)`, `make -s print-<VAR>` or `VAR := ...` silently means nothing; the Makefile
+# and pre-commit checks flag each. `VENV`, `PYTHON`, `PIP`, `BIN` and `SERVER` are names many
+# tools use, so racecar.mk's carry `RC_` to say they are its own.
+RETIRED_MAKE_VARS = {
+    "DJAPP": "RC_DJANGO",
+    "SERVER": "RC_DJANGO",
+    "SERVER_PYPROJECT": "",
+    "VENV": "RC_VENV",
+    "PYTHON": "RC_PYTHON",
+    "PIP": "RC_PIP",
+    "BIN": "RC_BIN",
+}
 
 REQUIRED_MAKEFILE_TARGETS = {
     "help",
@@ -128,23 +129,14 @@ RELEASE_TITLE_RE = re.compile(r"(\d+\.\d+\.\d+(?:[-+][\w.-]+)?) - (\d{4}-\d{2}-\
 UNRELEASED_TITLE = "[Unreleased]"
 
 # Where racecar's files land in an adopter, and what sync writes there to record it.
-#
-# VERBATIM from `racecar.lib.delivery.record`, which is the authored home. A delivered
-# checker runs from an adopter's `rc_scripts/` with no racecar installed, so it cannot
-# import that module and needs the value delivered to it instead -- the same arrangement
-# `_files.py` and `_root.py` have, and `tests/slow/test_delivered_record_is_found.py` holds the
-# two equal.
-#
-# The legacy spellings are kept because an adopter that has not synced recently still
-# has its record at a legacy path, and a reader that knows only the current path
-# strands it.
+# A verbatim copy of `racecar.lib.delivery.record`, because a delivered checker cannot import
+# racecar; `tests/slow/test_delivered_record_is_found.py` holds the two equal. The legacy
+# spellings stay because an adopter that has not synced recently has its record there.
 DELIVERY_DIR = ".racecar/scripts"
 DELIVERED_RECORD_REL = ".racecar-delivered.txt"
 
-# The boundary root, and the two provenance stamps sync writes at it -- one per delivered
-# tree, each holding git's own tree object id for what racecar delivered. `lib.lexicon`
-# reads these from here rather than spelling them a second time; it sits in the same
-# delivered directory and already takes `find_repo_root` from this package.
+# The boundary root, and the two provenance stamps sync writes at it, one per delivered
+# tree, each holding git's own tree object id for what racecar delivered.
 DELIVERY_ROOT = ".racecar"
 LEXICON_STAMP_REL = ".racecar-lexicon"
 SCRIPTS_STAMP_REL = ".racecar-scripts"
@@ -152,8 +144,7 @@ LEGACY_DELIVERY_DIRS = ("rc_scripts", "scripts")
 LEGACY_DELIVERY_DIR = LEGACY_DELIVERY_DIRS[0]
 LEGACY_DELIVERED_REL = "racecar-manifest.txt"
 
-# Every place a delivered record has ever lived, newest first. One tuple, so a reader never
-# spells a path itself.
+# Every place a delivered record has ever lived, newest first.
 DELIVERED_RECORDS = (
     f"{DELIVERY_ROOT}/{DELIVERED_RECORD_REL}",
     f"{DELIVERY_DIR}/{DELIVERED_RECORD_REL}",

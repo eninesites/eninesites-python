@@ -15,10 +15,7 @@ _PIN_RE = re.compile(r"^[A-Za-z][\w.\-]*\s*==\s*", re.MULTILINE)
 def _is_real_lockfile(path: Path) -> bool:
     """A real pip-compile lockfile has the autogen header or at least one pin.
 
-    An empty or comments-only file is treated as a placeholder, not a lockfile.
-    pip-compile output always starts with a header containing the literal
-    string `pip-compile`; additionally, it contains at least one pinned
-    requirement of the form `name==version`.
+    An empty or comments-only file is a placeholder, not a lockfile.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -33,10 +30,7 @@ def _is_real_lockfile(path: Path) -> bool:
 def check_requirements(root: Path, shape: Shape) -> list[Finding]:
     """Lockfiles are optional in racecar canon; if committed, they must be real.
 
-    The canon does not require a requirements.txt. Pyproject is the sole source
-    of truth for dependencies. But if a project chooses to commit a
-    requirements.txt (snapshot, deployment artifact, CI input), it must be a
-    real pip-compile or pip-freeze output -- not an empty placeholder.
+    A committed requirements.txt must be real pip-compile or pip-freeze output.
 
     Checks the standard lockfile locations for each shape:
       src:         requirements.txt at root
@@ -50,7 +44,7 @@ def check_requirements(root: Path, shape: Shape) -> list[Finding]:
         root / "requirements.txt"
     ]  # the library lockfile, all shapes
     if shape.name in LIBRARY_WITH_SERVER:
-        candidates.append(root / "server" / "requirements.txt")
+        candidates += [folder / "requirements.txt" for folder in shape.django_dirs]
     for path in candidates:
         if not path.exists():
             continue  # optional; absence is fine

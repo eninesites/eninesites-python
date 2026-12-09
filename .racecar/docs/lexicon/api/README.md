@@ -15,8 +15,8 @@ through, the `api.py` beside that noun's `__main__.py`.
 
 **Reserved.** racecar owns the word. A repo that receives this lexicon may not declare `api`
 as a noun of its own, so `lexicon create` and `surface create` refuse it, and the lexicon's
-list of nouns leaves it out. A repo's own `api` noun would give the word a second meaning.
+list of nouns leaves it out.
 
-racecar declares it, and its commands work on that layer: `python -m racecar.api check`
-reports each surface whose dispatch routes around `api`, and `fix` plans the repair. Their
-verb nodes sit in racecar's own `docs/lexicon/api/`, where this node is the same file.
+racecar's commands on that layer: `python -m racecar.api check` reports each surface whose
+dispatch routes around `api`, and `fix` plans the repair. Their verb nodes sit in racecar's
+own `docs/lexicon/api/`, where this node is the same file.

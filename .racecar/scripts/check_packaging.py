@@ -15,12 +15,13 @@ Each shape has a "library pyproject" (the one with [project], canonical
 Findings have two severities:
 
   Blocker  -- the file or rule is broken in a way that violates the canon
-  Finding  -- a recommendation; passes by default, fails with --strict
+  Finding  -- a recommendation; passes by default, fails with --strict or
+              RACECAR_STRICT=true
 
 Exit code: 0 on no Blockers; 1 if any Blocker is found (or any Finding with
---strict). Output is line-oriented and machine-greppable.
+--strict or RACECAR_STRICT=true). Output is line-oriented and machine-greppable.
 
-This script is pure-stdlib by design (tomllib + re + pathlib + dataclasses).
+Stdlib only (tomllib + re + pathlib + dataclasses).
 
 Usage:
     python check_packaging.py                  # validate current directory
@@ -36,15 +37,13 @@ import argparse
 import sys
 from pathlib import Path
 
-# The audits live in the sibling lib.packaging package; this file is the
-# thin runnable entry. The public names are re-exported here (see __all__) for
-# importers that do `from check_packaging import detect_shape`
-# (check_upward_imports.py, check_surface_orchestration.py, and the tests).
+# The audits live in `lib.packaging`; this file is the runnable entry and re-exports the
+# public names (`from check_packaging import detect_shape` in check_upward_imports.py,
+# check_surface_orchestration.py, and the tests).
 from lib.packaging import Finding, Shape, detect_shape, run_all
+from lib.shared._switches import strict
 
-# detect_shape / Shape / Finding are imported solely to re-export them; run_all is
-# both used by main() and re-exported. __all__ names the public surface and marks
-# the re-exports as intentional.
+# `__all__` marks the re-exports as intentional.
 __all__ = [
     "Finding",
     "Shape",
@@ -80,11 +79,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def render(records: list[Finding]) -> str:
-    """The findings report `main` prints, built from `run_all`.
-
-    Empty when there is nothing to report, so a caller can tell a clean run from a
-    dirty one without reading the text.
-    """
+    """The findings report `main` prints, built from `run_all`; empty when there is none."""
     if not records:
         return ""
     blockers = sum(1 for f in records if f.severity == "Blocker")
@@ -98,7 +93,7 @@ def render(records: list[Finding]) -> str:
 
 
 def blocking(records: list[Finding]) -> int:
-    """How many of `records` are Blockers. A Blocker fails the gate; a Finding does not."""
+    """How many of `records` are Blockers. A Blocker fails the check; a Finding does not."""
     return sum(1 for f in records if f.severity == "Blocker")
 
 
@@ -110,7 +105,7 @@ def main() -> int:
         print("packaging: OK")
         return 0
     print(render(records))
-    if blocking(records) or args.strict:
+    if blocking(records) or args.strict or strict():
         return 1
     return 0
 

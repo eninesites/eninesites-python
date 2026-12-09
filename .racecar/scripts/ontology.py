@@ -1,27 +1,17 @@
 #!/usr/bin/env python3
 """Check, or derive, the ontology a body of source material conforms to (`ONTOLOGY.md`).
 
-Three verbs, two operations. `identify` and `derive` both infer a candidate ontology from
-field presence in `--data` -- the same underlying pass -- and differ only in whether the
-result is written to `--meta`: `identify` reports, read-only; `derive` writes. Two named
-verbs rather than one verb and a mode flag, so a caller scanning `--help` sees the
-read/write split in the verb's name. `check` is the different operation: scoring `--data`
-against an ALREADY-declared ontology at `--meta`.
+`identify` and `derive` infer a candidate ontology from field presence in `--data`; `identify`
+reports read-only, `derive` writes it to `--meta`. `check` scores `--data` against the ontology
+already declared at `--meta`.
 
     ontology identify --data D [--json]
     ontology derive   --data D --meta M [--json]
     ontology check    --data D --meta M [--domain X ...] [--json]
 
-**The implementation is `lib/ontology/`.** This file is the command line over it and
-nothing else: a file directly under `scripts/` is something an adopter runs, and everything
-it imports lives below `lib/`. `lib.ontology._kinds` reads a declared ontology, samples a
-corpus and scores or infers; `_identify`, `_derive` and `_check` are the verbs.
-`racecar.graph.ontology` is the other route, and it runs this file's `parser` and `main`
-under its own name.
-
-Delivered to adopters, so it imports no `racecar` package: racecar DELIVERS an ontology
-(`docs/rc_lexicon/ontology/`, landing at `.racecar/docs/lexicon/ontology/`) whose kind nodes
-are read as data, and a reader has to travel with the thing it reads.
+The command line over `lib/ontology/` (`_kinds`, and the verbs `_identify`, `_derive`,
+`_check`). `racecar.graph.ontology` runs this file's `parser` and `main` under its own name.
+Delivered to adopters, so it imports no `racecar` package.
 
 Complexity: O(S), S = sources read (one frontmatter parse each) x C corpora joined
 """
@@ -38,11 +28,7 @@ from lib.shared._as_json import add_json
 
 
 def parser(prog: str = "ontology.py") -> argparse.ArgumentParser:
-    """The command line, for this script and for every route that wraps it.
-
-    One parser, so `python -m racecar.graph.ontology` offers exactly these flags with
-    exactly this help: a wrapper that built its own would drift from it one word at a time.
-    """
+    """The command line, for this script and for every route that wraps it."""
     built = _cli.NounParser(
         prog=prog,
         description="racecar ontology lib (what kinds does a corpus contain?)",

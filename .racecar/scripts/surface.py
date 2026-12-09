@@ -9,16 +9,12 @@ builds and conforms its own nouns and verbs with no racecar installed:
     python3 .racecar/scripts/surface.py update --surface cli
     python3 .racecar/scripts/surface.py upgrade --surface cli
 
-Seven verbs, the same seven `python -m racecar.surface` offers, with the same flags and the
-same output: that route builds its parser with `parser` below and runs `main`, handing in
-its own api, so each verb module's `main` prints for both. `rest` and `mcp` are built by
-racecar's server generator, which is not delivered: naming one here says so and where to
-run it, and the api `racecar.surface` hands in routes them to that generator.
+Seven verbs, the same seven `python -m racecar.surface` offers: that route builds its parser
+with `parser` below and runs `main`, handing in its own api. `rest` and `mcp` are built by
+racecar's server generator, which is not delivered; naming one here says where to run it.
 
-**The implementation is `lib/surface/`**, one module per verb, each with a `run` that
-returns the verb's record and a `main` over the values this file's parser produced. This
-file is the command line over them and nothing else: a file directly under `scripts/` is
-something an adopter runs, and everything it imports lives below `lib/`.
+The implementation is `lib/surface/`, one module per verb, each with a `run` that returns the
+verb's record and a `main` over the values this file's parser produced.
 
 Exit codes: 0 nothing left, 1 findings or work left, 2 the request could not be carried out.
 
@@ -107,8 +103,8 @@ def _common(
 def _add_verbs(sub: Any) -> None:
     """Add every verb to `sub` (a subparsers action), with its flags and one-line help.
 
-    Written out verb by verb, every name a literal, because the lexicon reads this file to
-    learn what the delivered route offers, and a name computed in a loop is invisible to it.
+    Every verb name is a literal, because the lexicon reads this file to learn what the
+    delivered route offers.
     """
     helps = dict(VERBS)
     create = sub.add_parser("create", help=helps["create"])
@@ -141,8 +137,7 @@ def _add_verbs(sub: Any) -> None:
     update = sub.add_parser("update", help=helps["update"])
     _common(update, surface_required=False, noun_required=False)
     update.add_argument("--verb", default=None, help="Only this verb of --noun")
-    # `upgrade` writes, so it names the face; its noun stays optional, since bringing every
-    # declared noun into line is what the verb is for.
+    # `upgrade` writes, so it names the face; its noun is optional.
     upgrade = sub.add_parser("upgrade", help=helps["upgrade"])
     _common(upgrade, surface_required=True, noun_required=False)
     upgrade.add_argument("--verb", default=None, help="Only this verb of --noun")
@@ -178,11 +173,7 @@ def _add_verbs(sub: Any) -> None:
 
 
 def parser(prog: str = PROG) -> argparse.ArgumentParser:
-    """The command line, for this script and for every route that wraps it.
-
-    One parser, so `python -m racecar.surface` offers exactly these flags with exactly this
-    help: a wrapper that built its own would drift from it one word at a time.
-    """
+    """The command line, for this script and for every route that wraps it."""
     built = _cli.NounParser(
         prog=prog,
         description="Build a face of this repo from its lexicon",

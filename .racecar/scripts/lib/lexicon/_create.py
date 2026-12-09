@@ -40,9 +40,8 @@ def run(
     """Declare what the flags name: `--noun [--verb [--param]]`, or one `--tuple`.
 
     The record is `{"declared": paths}` for the first form, and `{"would_create": paths}`
-    or, with `apply`, `{"created": paths}` for the second. Nothing else: the lexicon writes
-    lexicon entries and never code, so `create` with neither form is refused rather than
-    read as "scaffold every noun with no code". Raises `LexiconError` on a refusal.
+    or, with `apply`, `{"created": paths}` for the second. The lexicon writes entries, never
+    code, so `create` with neither form is refused. Raises `LexiconError` on a refusal.
     """
     if noun or verb or params:
         if not noun:

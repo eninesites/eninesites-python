@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Name the kind of identifier a string is, or say nothing.
 
-The shell's door into `identifiers.json`. Bash cannot run Luhn or Verhoeff, and it should
-not have to: a rule about what an Aadhaar number is has one home, and every language reads
-it through the same answer rather than reimplementing the arithmetic and drifting.
+The shell's door into `identifiers.json`, so every language reads one set of rules.
 
     $ pii.py 378282246310005
     card-amex
@@ -13,16 +11,14 @@ it through the same answer rather than reimplementing the arithmetic and driftin
     $ echo $?
     1
 
-Exit 0 when something claims the string, 1 when nothing does, so a shell can branch on the
-status alone and never parse output. `--json` gives the full record -- country, ISO 3166-2
-subdivision where the value encodes one, class, and the issuing authority the rule came
-from. `--all` lists every type that claims it, for the rare value two rules both accept.
+Exit 0 when something claims the string, 1 when nothing does. `--json` gives the full record:
+country, ISO 3166-2 subdivision where the value encodes one, class, and the issuing authority.
+`--all` lists every type that claims it.
 
     $ pii.py --json "MH12 20110012345"
     {"type": "in-dl", "country": "IN", "subdivision": "IN-MH", ...}
 
-Reading from stdin scans lines rather than whole strings, which is the form a pipeline
-wants:
+`--scan` reads stdin line by line:
 
     $ git grep -h '' -- '*.csv' | pii.py --scan
     aadhaar 234567890124

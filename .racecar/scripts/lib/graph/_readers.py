@@ -1,12 +1,8 @@
 """One reader per graph: its nodes, its edges, and where both were read from.
 
-A reader returns the GRAPH, not a measurement of it. Every count in the README is `len()`
-of a collection this produced, so a number there cannot disagree with the thing it
-describes -- it is the same object.
-
-Returning the edge set rather than its size is also what lets one invariant run against
-every graph. Acyclicity is P-01, racecar's root axiom, and a reader that yields
-`(src, dst)` pairs gives every graph one input for it.
+A reader returns the graph, not a measurement: every README count is `len()` of a
+collection this produced, and the `(src, dst)` edge pairs feed the acyclicity check
+(P-01).
 
 Complexity: O(n) in tracked markdown plus one CLI-tree audit; the audit dominates.
 """
@@ -46,15 +42,9 @@ class ReadError(Exception):
 class Read:
     """What a reader returns: one graph's nodes and edges, or None when its source is absent.
 
-    `edges is None` means the edge set CANNOT BE DERIVED, which is not the same as empty.
-    The skill graph is the case: 34 `SKILL.md` files cross-reference each other in prose
-    links nothing declares, so the honest answer is a node set and a stated absence. An
-    empty tuple is a real, derived zero -- the capability graph's `requires` column exists
-    and no row has used it.
-
-    The distinction is load-bearing: an edge-based invariant can RUN against `()` and
-    must refuse `None`, so a reader that guessed zero would make an unrunnable check
-    report a pass.
+    `edges is None` means the edge set cannot be derived (the skill graph: prose links
+    nothing declares). An empty tuple is a derived zero. An edge-based invariant runs
+    against `()` and must refuse `None`.
     """
 
     nodes: tuple[str, ...]
@@ -65,8 +55,7 @@ class Read:
 class Graph:
     """One graph as the README renders it: the authored shape plus the derived sizes.
 
-    Counts rather than collections, because this is the rendering type. `edges` is `None`
-    for a graph whose edge set cannot be derived -- see `Read`.
+    `edges` is `None` for a graph whose edge set cannot be derived; see `Read`.
     """
 
     name: str
@@ -95,13 +84,8 @@ def _lines(path: Path) -> list[str]:
 def _pnode_graph(nodes: list[Path], root: Path) -> Read:
     """A `pnode` containment graph over `nodes`: one edge per declared parent.
 
-    ONE HOME for the containment walk, shared by the two graphs whose declared edge is
-    `pnode` containment -- the doc graph over every in-scope `*.md`, and the nomenclature
-    graph over `docs/lexicon/`.
-
-    `graph_edges` is `check_doc_graph`'s OWN frontmatter parser, imported rather than
-    reimplemented: it handles the flow form, the block form and a bare scalar, and a doc
-    may name several parents or none.
+    Shared by the doc graph and the nomenclature graph. `graph_edges` is
+    `check_doc_graph`'s own frontmatter parser; a doc may name several parents or none.
     """
     edges: list[Edge] = []
     for doc in nodes:
@@ -116,16 +100,13 @@ def _pnode_graph(nodes: list[Path], root: Path) -> Read:
 def _source(data: dict[str, Any]) -> tuple[str, str]:
     """A declaration's `source:` split into a path and an optional `#fragment`.
 
-    ONE convention, so a reader is named for its MECHANISM and never for a graph. The
-    fragment says what WITHIN the named file to read, which is the only thing that
-    otherwise forces a per-graph function:
+    The fragment says what within the file to read:
 
         pyproject.toml#tool.importlinter.contracts    a dotted table path
         surface.jsonl#cli>requires                    a node key, then an edge key
         racecar-manifest.jsonl#dest                   a node key, no edges
 
-    Explicit rather than inferred. A reader that guessed which key held the node id would
-    guess wrongly just as silently, and the failure is a graph reporting zero.
+    Explicit, never inferred.
     """
     path, _, fragment = str(data.get("source") or "").strip().partition("#")
     return path.rstrip("/"), fragment
@@ -134,19 +115,10 @@ def _source(data: dict[str, Any]) -> tuple[str, str]:
 def read_pnode(root: Path, data: dict[str, Any]) -> Read | None:
     """Any `pnode` containment graph, its corpus named by the declaration's `source:`.
 
-    ONE reader for every graph whose edge is `pnode` containment, because they differ only
-    in which files they collect: the doc graph, the nomenclature graph and the graph
-    manifest.
-
-    `source:` is what selects the corpus, which is what the delivered kind already says it
-    is: "where the graph is read from: a path, or a glob". The repo's lexicon home means the
-    lexicon, the union of every home (`lexicon_corpora`); any other directory means every
-    `*.md` beneath it; anything else is a glob against the repo. So declaring a new containment
-    graph is a node and no code.
-
-    `in_scope` is applied either way -- it is `check_doc_graph`'s own predicate for "a doc
-    this repo grades", and a corpus reader that counted files the repo does not grade would
-    report a graph nothing checks.
+    `source:` selects the corpus: the repo's lexicon home means the lexicon, the union
+    of every home (`lexicon_corpora`); any other directory means every `*.md` beneath
+    it; anything else is a glob against the repo. Only files `in_scope` for
+    `check_doc_graph` are counted.
     """
     source, _ = _source(data)
     if not source:
@@ -169,9 +141,8 @@ def read_pnode(root: Path, data: dict[str, Any]) -> Read | None:
 def read_files(root: Path, data: dict[str, Any]) -> Read | None:
     """Files matching the declaration's `source:`, with no derivable edge set.
 
-    For a graph whose nodes are files and whose edges nothing declares. The skill graph is
-    the case: `SKILL.md` bodies cross-reference each other in prose links, so `edges` is
-    `None` -- cannot be derived, which is not zero.
+    For a graph whose nodes are files and whose edges nothing declares, such as the
+    skill graph: `edges` is `None`.
     """
     source, _ = _source(data)
     if not source:
@@ -186,19 +157,12 @@ def read_files(root: Path, data: dict[str, Any]) -> Read | None:
 def read_argparse(root: Path, data: dict[str, Any]) -> Read | None:
     """A command tree, introspected from the `__main__.py` modules under `source:`.
 
-    Named for the mechanism: any repo whose CLI follows the `commands()`/`subcommands()`
-    contract can declare this reader. The collector is a COMPUTATION rather than a format
-    -- no glob produces a command tree, a program has to import the modules and read the
-    live argparse objects -- which is why this one cannot collapse into `read_pnode`.
+    Works for any CLI following the `commands()`/`subcommands()` contract; it imports
+    the modules and reads the live argparse objects. An edge is a `subcommands()` entry:
+    node to verb. Containment edges are not included.
 
-    An edge is a `subcommands()` entry: node to verb, not parent to child. The containment
-    edges are a different relation and a graph declaring this reader does not get them.
-
-    `source:` names the package root to walk (`src/racecar/**/__main__.py`); its glob tail
-    is stripped, since the audit walks a directory rather than matching a pattern. It is
-    resolved against `root` and nowhere else: a declared directory that is not there is
-    `absent`, like every other reader's missing source, never a cue to audit whatever
-    `src/` the working directory happens to hold.
+    `source:` names the package root to walk (`src/racecar/**/__main__.py`), glob tail
+    stripped, resolved against `root` only. A missing directory is absent.
     """
     source, _ = _source(data)
     top = source.split("*", 1)[0].rstrip("/") or "src"
@@ -207,10 +171,8 @@ def read_argparse(root: Path, data: dict[str, Any]) -> Read | None:
         return None
     tree = _audit(root, target)
 
-    # A `Node` is `dict[str, Any]` and its children live under `children`, not `commands`
-    # -- `commands` is the declared (name, blurb) list. `getattr` on a dict returns None
-    # for both, so a walk using it stops at one node without erroring. `render_tree` is
-    # the authority on how a node descends.
+    # A `Node` is a dict whose children are under `children`, not `commands`.
+    # `render_tree` is the authority on how a node descends.
     def walk(node: dict[str, Any]) -> list[dict[str, Any]]:
         return [node, *[d for k in node.get("children", []) or [] for d in walk(k)]]
 
@@ -222,11 +184,8 @@ def read_argparse(root: Path, data: dict[str, Any]) -> Read | None:
 def _audit(root: Path, target: Path) -> dict[str, Any]:
     """The CLI audit tree of the repo's package, through the lexicon's one route to it.
 
-    `cli_tree` walks the repo's one package by name, drops what it imported afterwards,
-    and refuses a tree it could not read in full, so a declared `source:` names that
-    package or the package root (`src/`) itself. Any other directory, a repo with no single
-    package, or an audit that did not complete, is a `ReadError` carrying the reason: a broken
-    tree never reads as a missing one.
+    `source:` must name the repo's one package or the package root (`src/`). Any other
+    directory, no single package, or an incomplete audit raises `ReadError`.
     """
     where = _rel(target, root)
     package = package_dir(root)
@@ -243,8 +202,8 @@ def _audit(root: Path, target: Path) -> dict[str, Any]:
 def _node_name(node: dict[str, Any]) -> str:
     """A CLI node's identity: its package path, which is what the tree is keyed on.
 
-    `pkg` and not `command`, because `command` carries the invocation prefix
-    (`python -m racecar.graph`) and an edge label should be the node, not how to type it.
+    `pkg`, not `command`, which carries the invocation prefix (`python -m
+    racecar.graph`).
     """
     return str(node.get("pkg") or node.get("command") or "?")
 
@@ -253,8 +212,7 @@ def _verb_names(node: dict[str, Any]) -> list[str]:
     """The verb names a CLI node declares, however `subcommands()` shaped them.
 
     `audit_cli_tree` reports a subcommand as a `(name, blurb)` pair for most nodes and as
-    a bare string for some, so a reader that assumed either shape would silently produce
-    the wrong edge label for the other.
+    a bare string for some.
     """
     out = []
     for entry in node.get("subcommands", []) or []:
@@ -270,16 +228,9 @@ def _verb_names(node: dict[str, Any]) -> list[str]:
 def read_jsonl(root: Path, data: dict[str, Any]) -> Read | None:
     """Rows of a jsonl file as nodes, and an optional array field as edges.
 
-    `source:` carries both halves — `path#node_key>edge_key`, or `path#node_key` for a
-    graph with no edge type. So the capability spec and the delivery manifest are one
-    reader and two declarations.
-
-    **`edges` is `None` when no edge key is declared, and `()` when one is declared and
-    unused.** That distinction is the whole reason the edge key is in the declaration
-    rather than inferred: the delivery manifest has no edge type at all, while the
-    capability graph's `requires` column exists and no row has used it yet. Data alone
-    cannot tell those apart — both produce no pairs — and guessing makes an unrunnable
-    check report a pass.
+    `source:` is `path#node_key>edge_key`, or `path#node_key` for a graph with no edge
+    type. `edges` is `None` when no edge key is declared, and `()` when one is declared
+    and unused.
     """
     source, fragment = _source(data)
     node_key, _, edge_key = fragment.partition(">")
@@ -304,14 +255,9 @@ def read_jsonl(root: Path, data: dict[str, Any]) -> Read | None:
 def read_toml(root: Path, data: dict[str, Any]) -> Read | None:
     """A list of tables in a TOML file as nodes, addressed by `source:`'s fragment.
 
-    `source: "pyproject.toml#tool.importlinter.contracts"` — the fragment is the dotted
-    path to the list, and each entry's `name` is the node. Generic over any TOML-declared
-    set: an adopter's own contracts, a tool's plugin table, a dependency group.
-
-    Edges are `None`. What a table list carries is membership, not relation — an
-    import-linter `layers` contract states a tier ORDER over module sets rather than a
-    list of pairs, and enumerating the pairs it implies would be this reader inventing an
-    edge set the tool never wrote down.
+    `source: "pyproject.toml#tool.importlinter.contracts"`: the fragment is the dotted
+    path to the list, and each entry's `name` is the node. Edges are `None`: a table
+    list carries membership, not relation.
     """
     source, fragment = _source(data)
     target = root / source
@@ -333,21 +279,10 @@ def read_toml(root: Path, data: dict[str, Any]) -> Read | None:
 def read_topology(root: Path, data: dict[str, Any]) -> Read | None:
     """A corpus graded against its own DECLARED topology: nodes on disk, plus peer edges.
 
-    Generic over any corpus carrying `ontology/` and `topology/` beside its data --
-    racecar's `architecture/` tree today, and `docs/lexicon/` equally, which is what makes
-    this a mechanism rather than one graph's function. `source:` names the corpus root.
-
-    **It does not collapse into `read_pnode`, and the reason is the edge set.**
-    `structural_findings` returns containment AND peer edges together, applying the
-    corpus's declared tier shape; a `pnode` frontmatter key carries containment only.
-    Reading this corpus with `read_pnode` would silently drop every peer edge, and
-    reimplementing the tier walk here would be a second opinion about a graph
-    `racecar.graph check` already owns.
-
-    **`lib.topology` is imported directly here, the way `lib.ontology` imports it.**
-    Reaching it through `racecar.graph.topology.lib._verbs` -- a WRAPPER over this very
-    package -- would invert the direction the delivered scripts are built on: library
-    wraps delivered, never the reverse.
+    Works for any corpus carrying `ontology/` and `topology/` beside its data; `source:`
+    names the corpus root. Edges are the containment and peer edges from
+    `_walk.structural_findings`; `read_pnode` would see containment only.
+    `lib.topology` is imported directly: library wraps delivered, never the reverse.
     """
     source, _ = _source(data)
     meta = root / source
@@ -361,14 +296,9 @@ def read_topology(root: Path, data: dict[str, Any]) -> Read | None:
 def read_imports(root: Path, data: dict[str, Any]) -> Read | None:
     """The transitive `@path` import closure from the entry file `source:` names.
 
-    Generic over any instruction-file chain: racecar's baseline starts at `CLAUDE.md`, an
-    adopter's may start at `AGENTS.md`, and a repo with neither declares none.
-
-    **A closure, not a collection, which is why it is its own reader.** You cannot glob for
-    "files reachable by following `@`" -- reaching one file tells you which to read next,
-    so the collector is a traversal. The walk itself lives in `lib.shared._imports`, shared
-    with `racecar.root.lib.selfcheck._baseline`, so the row in the README and the check
-    that gates it can never read different sets.
+    For any instruction-file chain (`CLAUDE.md`, `AGENTS.md`). The walk lives in
+    `lib.shared._imports`, shared with `racecar.root.lib.selfcheck._baseline`, so the
+    README row and its check read the same set.
     """
     source, _ = _source(data)
     entry = root / source
@@ -383,9 +313,8 @@ def read_imports(root: Path, data: dict[str, Any]) -> Read | None:
 def _read(root: Path, data: dict[str, Any]) -> Read | None:
     """One declaration's `Read`, with a `ReadError` renamed for the node that asked.
 
-    The reader knows what it could not read and not which declaration sent it there, so
-    the node's file name is prefixed here -- the same `<node>.md: ...` shape `malformed`
-    and `unresolvable` give their findings.
+    The node's file name is prefixed, the `<node>.md: ...` shape `malformed` and
+    `unresolvable` use.
     """
     try:
         found: Read | None = resolve(data["reader"])(root, data)
@@ -397,23 +326,16 @@ def _read(root: Path, data: dict[str, Any]) -> Read | None:
 def build(root: Path) -> list[Graph]:
     """One `Graph` per DECLARED graph: the authored shape, plus sizes from its reader.
 
-    The two halves are authored independently, which is what makes the row mean something:
-    the declaration says what a node is and where the graph is read from, the reader
-    produces the nodes and edges themselves. Deriving either from the other would make the
-    row a report that cannot disagree with itself.
+    The declaration says what a node is and where the graph is read from; the reader
+    produces the nodes and edges. Every size is `len()` of what the reader returned.
 
-    Every size here is `len()` of a collection the reader returned, never a second walk.
-
-    A reader returning None means the source is not on disk. That is a reported state and
-    not an error -- an adopter has no `architecture/` and their axiom row reads `absent`,
-    the same way a repo with no lexicon gets an empty lexicon. A reader that found its
-    source and could not read it raises `ReadError` instead, and no row is built from it.
+    A reader returning None means the source is absent, and the row reads `absent`. A
+    reader that cannot read its source raises `ReadError`, and no row is built.
     """
     graphs: list[Graph] = []
     for data in declarations(root):
-        # A reader that will not resolve is the CALLER's finding to report, via
-        # `unresolvable`. Skipping the row here rather than raising keeps one bad
-        # declaration from taking every other graph's row down with it.
+        # An unresolvable reader is the caller's finding (`unresolvable`); skip its row
+        # so the other graphs still build.
         if reader_problem(str(data.get("reader") or "")) is not None:
             continue
         read = _read(root, data)
@@ -433,8 +355,7 @@ def build(root: Path) -> list[Graph]:
 def read_all(root: Path) -> dict[str, Read]:
     """Every declared graph's `Read`, keyed by declared name; absent sources omitted.
 
-    What an invariant loops over. `build` is the rendering path and returns sizes; this is
-    the data path and returns the graphs, so a check never re-walks what a row measured.
+    The data path for invariants; `build` is the rendering path.
     """
     out: dict[str, Read] = {}
     for data in declarations(root):

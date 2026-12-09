@@ -5,9 +5,7 @@ command, and the one statement of what each command is and where it is served. T
 that grades it, the cli face that writes rows into it, the server generator that reads it,
 and the checks that run each command all need the same two answers, so they take them here.
 
-A line that is not JSON is refused by name rather than skipped. A reader that skips it
-answers for a spec with a command missing, which is the one thing every reader of this
-file is there to catch.
+A line that is not JSON is refused by name, never skipped.
 
 Complexity: O(n) in lines
 """
@@ -84,17 +82,29 @@ def upsert_row(spec: Path, ident: str, group: str, fields: dict[str, Any]) -> bo
 
     `lexicon create` writes a row with what the lexicon knows; `surface create` fills the
     fields its face builds. Neither clears what the other wrote.
+
+    Only this row's line is written, replaced in place or appended; every other line keeps
+    its bytes.
     """
-    rows = read_rows(spec) if spec.is_file() else []
-    for row in rows:
+    lines: list[str] = []
+    if spec.is_file():
+        read_rows(spec)  # the whole file must read; it raises if not
+        lines = spec.read_text(encoding="utf-8").splitlines(keepends=True)
+    for n, line in enumerate(lines):
+        if not line.strip():
+            continue
+        row = json.loads(line)
         if row.get("id") == ident:
             if all(row.get(key) == value for key, value in fields.items()):
                 return False
             row.update(fields)
+            lines[n] = json.dumps(row) + "\n"
             break
     else:
-        rows.append({**new_row(ident, group), **fields})
-    spec.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        lines.append(json.dumps({**new_row(ident, group), **fields}) + "\n")
+    spec.write_text("".join(lines), encoding="utf-8")
     return True
 
 
@@ -102,8 +112,7 @@ def read_rows(spec: Path) -> list[dict[str, Any]]:
     """Every row of the spec, in order.
 
     Raises `SpecError` on a file that cannot be read as UTF-8 text, a line that is not a JSON
-    object, or a row with no string `id`: every row is keyed by its `id`, so a row without one
-    cannot be graded, and a reader must not meet it as a KeyError.
+    object, or a row with no string `id`.
     """
     rows: list[dict[str, Any]] = []
     try:
@@ -130,12 +139,9 @@ def read_rows(spec: Path) -> list[dict[str, Any]]:
 def command(row: dict[str, Any]) -> tuple[str, str] | None:
     """`(module, verb)` for a row whose `cli` is `python -m <module> <verb>`, else None.
 
-    THE ONE PARSE of `cli` for a reader that runs a verb. The value is exactly four words
-    (arch-python/SURFACES.md, the `cli` field): `python`, `-m`, the module, the verb. A
-    verb leaf's bare `python -m <module>` names no verb and answers None, and so does a
-    value with anything after the verb, because a row carrying a flag there is not a
-    command line `check_surface.py` can find in the tree -- it grades that row as not
-    existing.
+    The value is exactly four words (arch-python/SURFACES.md, the `cli` field): `python`,
+    `-m`, the module, the verb. A bare `python -m <module>` answers None, and so does a value
+    with anything after the verb.
     """
     words = str(row.get("cli") or "").split()
     if len(words) != 4 or words[:2] != ["python", "-m"]:

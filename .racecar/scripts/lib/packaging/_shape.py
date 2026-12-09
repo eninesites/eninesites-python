@@ -6,7 +6,7 @@ import dataclasses
 from pathlib import Path
 
 from ._findings import Finding
-from ._root import flat_package, has_library, server_root
+from ._root import django_roots, flat_package, has_library
 
 #: The two shapes where a library sits beside a `server/` Django project. A check about the
 #: server tree, its pyproject or its lockfile asks this, never one name of the two.
@@ -21,32 +21,28 @@ class Shape:
     are the two axes. The library axis is split by WHERE the package root is:
 
       - `src/<pkg>` — the src layout. `flat_package` is None.
-      - `<pkg>` at the repo root, named by `[project].name` — the flat layout, Python's
-        other packaging layout. `flat_package` is that folder. Identical to the src
-        layout in every way except where the package root is.
+      - `<pkg>` at the repo root, named by `[project].name` — the flat layout.
+        `flat_package` is that folder.
 
     The Django axis is split by WHERE `manage.py` lives:
 
-      - `server/manage.py` — racecar's server shell, a Django surface wrapping the
-        library (or standalone). Marked here by `django_root == False`.
-      - a ROOT `manage.py` — the `django-admin startproject` canon: a standalone
-        Django site with no library to wrap. Marked by `django_root == True`.
+      - one or more top-level folders holding a `manage.py`, any names — Django surfaces
+        wrapping the library (or standalone). Marked here by `django_root == False`.
+      - a root `manage.py` — a `django-admin startproject` site with no library.
+        Marked by `django_root == True`.
 
-    Recognizing both is deliberate: each is its framework's own default, so racecar must
-    classify it, not reject it. racecar may *prefer* `src/` and `server/` for what it
-    scaffolds, but preference is not the same as recognition (SG2).
-
-    `name` is the derived label over this product, not the primitive — compare the
-    booleans when the axis is what matters.
+    `name` is the derived label; compare the booleans when the axis is what matters.
     """
 
     has_library: bool
     has_django: bool
     library_pyproject: Path | None  # the root pyproject (None only when absent)
-    server_pyproject: Path | None  # the server pyproject (only Shape src+server)
-    manage_py: Path | None = (
-        None  # located Django manage.py (server/ or root), else None
-    )
+    server_pyprojects: tuple[
+        Path, ...
+    ]  # each Django folder's pyproject, beside a library
+    django_dirs: tuple[
+        Path, ...
+    ] = ()  # every Django project folder (or the root), else ()
     django_root: bool = (
         False  # Django marked by a ROOT manage.py (startproject site), not server/
     )
@@ -56,29 +52,27 @@ class Shape:
     def source_root(self) -> str | None:
         """Where this shape's Python source lives, relative to the repo root.
 
-        The same value `racecar.mk` computes as `SRC`, so the audit and the build cannot
-        disagree about where a project's source lives. `src` for the two src-layout
-        shapes, the package itself for the two flat ones (in `src` the source root holds
-        only the package, and at the root the package is its equivalent), `server` for the
-        standalone Django project, `.` for the startproject site, and None when there is
-        no shape to speak of.
+        The value `racecar.mk` computes as `SRC`: `src` for the src-layout shapes, the
+        package for the flat ones, the first Django folder for standalone Django projects, `.`
+        for the startproject site, and None for no shape.
         """
         if self.flat_package is not None:
             return self.flat_package.name
-        return {
-            "src": "src",
-            "src+server": "src",
-            "server": "server",
-            "django": ".",
-        }.get(self.name)
+        if self.name == "server":
+            return self.django_dirs[0].name
+        return {"src": "src", "src+server": "src", "django": "."}.get(self.name)
+
+    @property
+    def manage_pys(self) -> tuple[Path, ...]:
+        """Each Django project's `manage.py`."""
+        return tuple(folder / "manage.py" for folder in self.django_dirs)
 
     @property
     def name(self) -> str:
         """The derived label for this shape.
 
-        Not a pure function of the two booleans: the library splits by package root into
-        `src` and `flat`, and the (no-library, Django) cell splits by manage.py location
-        into `server` (server/manage.py) and `django` (a startproject site).
+        The library splits by package root into `src` and `flat`; the (no-library, Django)
+        cell splits by manage.py location into `server` and `django`.
         """
         layout = "flat" if self.flat_package is not None else "src"
         if not self.has_django:
@@ -91,39 +85,31 @@ class Shape:
 def detect_shape(root: Path) -> tuple[Shape, list[Finding]]:
     """Resolve the project shape from what is on disk (PACKAGING.md "Scope").
 
-    Pure filesystem inference, the same decision `racecar.mk` makes in Make so the build
-    is self-contained; a coherence test asserts the two classify every fixture identically.
-    Shape is governed by what is, not by any declared value: there is no shape entry to read.
+    Pure filesystem inference. `racecar.mk` makes the same decision in Make; a coherence
+    test holds the two identical.
 
     Shape is PYTHON_LIBRARY x DJANGO_PROJECT. The library is `src/<pkg>`, or the package
-    `[project].name` names at the repo root when there is no `src/` (`flat_package`, the
-    one home for that rule). The Django axis is marked by a `manage.py` and split by its
-    location -> a derived label:
+    `[project].name` names at the repo root when there is no `src/` (`flat_package`). The
+    Django axis is marked by a `manage.py` and split by its location:
 
       - (src library, no Django)   -> `src`         — library only.
       - (flat library, no Django)  -> `flat`        — library only, package at the root.
-      - (library, server/manage)   -> `src+server` / `flat+server` — a server wrapping it.
-      - (no library, server/manage)-> `server`      — racecar's server-shell Django project.
+      - (library, <dir>/manage)    -> `src+server` / `flat+server` — servers wrapping it.
+      - (no library, <dir>/manage) -> `server`      — standalone Django projects.
       - (no library, root manage)  -> `django`      — the django-admin startproject canon:
                                                       a standalone Django site.
       - (no library, no Django)    -> `unknown`     — a bare pyproject (neither axis); a
                                                       finding, not silently treated as `src`.
 
-    The root `pyproject.toml` is the shared shell, the precondition for any shape; without
-    it the repo is unclassifiable. Django is marked by a `manage.py`, never a bare `server/`.
-    A root `manage.py` beside a library is NOT the `django` shape — a library's Django
-    belongs under `server/` (the +server convention), so that case degrades to the
-    library reading rather than minting a new cell. A startproject site has no
-    `[project].name` naming a root package, so it stays `django`. TODO: library-axis
-    polymorphism — the `{packages,pypkg}/<pkg>/src/<pkg>` workspace form — is a downstream
-    addition.
+    Without a root `pyproject.toml` the repo is unclassifiable. Django is marked by a
+    `manage.py`, never a folder name (`django_roots`). A root `manage.py` beside a library
+    reads as the library shape, not `django`. TODO: the
+    `{packages,pypkg}/<pkg>/src/<pkg>` workspace form.
     """
     root_py = root / "pyproject.toml"
-    server_py = root / "server" / "pyproject.toml"
-
     if not root_py.exists():
         return (
-            Shape(False, False, None, None),
+            Shape(False, False, None, ()),
             [
                 Finding(
                     "Blocker",
@@ -136,12 +122,10 @@ def detect_shape(root: Path) -> tuple[Shape, list[Finding]]:
 
     flat = flat_package(root)  # the library at the root, when there is no src/
     library = has_library(root)  # PYTHON_LIBRARY axis
-    # DJANGO_PROJECT axis: `server_root` is the one home for where Django lives, including
-    # the rule that a root manage.py beside a library is not the `django` shape.
-    django_home = server_root(root)
-    has_django_server = django_home == root / "server"
-    has_django_root = django_home == root
-    has_django = django_home is not None
+    # DJANGO_PROJECT axis: `django_roots` decides where Django lives.
+    homes = tuple(django_roots(root))
+    has_django_root = homes == (root,)
+    has_django = bool(homes)
 
     findings: list[Finding] = []
     if not (library or has_django):
@@ -151,7 +135,7 @@ def detect_shape(root: Path) -> tuple[Shape, list[Finding]]:
                 "pyproject.toml",
                 "no-shape",
                 "root pyproject.toml present but none of a src/ library, a root "
-                "package named by [project].name, a server/ Django project, or a root "
+                "package named by [project].name, a folder holding a Django project, or a root "
                 "manage.py Django site; not a recognized shape",
             )
         )
@@ -160,12 +144,16 @@ def detect_shape(root: Path) -> tuple[Shape, list[Finding]]:
             has_library=library,
             has_django=has_django,
             library_pyproject=root_py,
-            server_pyproject=(
-                server_py
-                if (library and has_django_server and server_py.exists())
-                else None
+            server_pyprojects=(
+                tuple(
+                    h / "pyproject.toml"
+                    for h in homes
+                    if (h / "pyproject.toml").exists()
+                )
+                if library and not has_django_root
+                else ()
             ),
-            manage_py=django_home / "manage.py" if django_home is not None else None,
+            django_dirs=homes,
             django_root=has_django_root,
             flat_package=flat,
         ),

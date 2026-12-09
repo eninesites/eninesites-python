@@ -26,7 +26,7 @@ same work runs from a script or a cron job as easily as by hand.
 
 ## Installation
 
-The CLI needs Python 3.12 or later. It is not on PyPI yet; install it from GitHub.
+The CLI needs Python 3.12, 3.13 or 3.14. It is not on PyPI yet; install it from GitHub.
 
 ### pipx (recommended)
 

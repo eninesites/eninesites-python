@@ -19,14 +19,11 @@ _PRECOMMIT_ID_RE = re.compile(r"^\s*-\s*id\s*:\s*([\w-]+)\s*$", re.MULTILINE)
 def check_precommit(root: Path, shape: Shape | None = None) -> list[Finding]:
     """Require .pre-commit-config.yaml, every canon hook id, and no stale make-var references.
 
-    The file is repo-owned (delivered create-if-missing, not content-synced), so a racecar
-    rename can leave a stale hook body behind. Beyond hook presence, flag any reference to a
-    retired make variable -- the staleness that a hook-id-only check misses.
+    The file is repo-owned (created if missing, never synced), so it can carry a retired
+    make variable; that is flagged too.
 
-    For the flat `django` shape (SG3) the package-only hooks (import-linter,
-    validate-pyproject, no-upward-imports) are dropped from the required set: a
-    config-home site has no import-linter contracts, no [project] to validate, and no
-    src-package upward-imports to guard. The shape-independent hooks stay required."""
+    For the `django` shape the package-only hooks (import-linter, validate-pyproject,
+    no-upward-imports) are not required."""
     path = root / ".pre-commit-config.yaml"
     if not path.exists():
         return [
@@ -59,14 +56,16 @@ def check_precommit(root: Path, shape: Shape | None = None) -> list[Finding]:
             )
         )
     for old, new in sorted(RETIRED_MAKE_VARS.items()):
-        if re.search(rf"\b{re.escape(old)}\b", text):
+        # A make reference, not the bare word: `PYTHON` also names `arch-python/PYTHON.md`.
+        if re.search(rf"print-{re.escape(old)}\b|\$[({{]{re.escape(old)}[)}}]", text):
             findings.append(
                 Finding(
                     "Blocker",
                     ".pre-commit-config.yaml",
                     f"stale-make-var:{old}",
-                    f"references the retired make variable {old}; use {new} "
-                    "(re-copy the hook from templates/classic/pre-commit-config.yaml)",
+                    f"references the retired make variable {old}; "
+                    + (f"use {new} " if new else "racecar.mk derives it now ")
+                    + "(re-copy the hook from templates/classic/pre-commit-config.yaml)",
                 )
             )
     return findings

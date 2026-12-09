@@ -6,7 +6,7 @@ type: boolean
 required: false
 defined: false
 position: []
-summary: "Fix what the check finds (manage.py only)"
+summary: "Fix what the check finds (server only)"
 pnode: [README.md]
 bearing: contract
 ---

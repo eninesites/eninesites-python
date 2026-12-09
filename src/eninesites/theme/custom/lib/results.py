@@ -1,7 +1,6 @@
 """The shapes the theme custom api returns: one TypedDict per verb.
 
-The one home of every custom-theme result shape, following
-``CustomThemeExportImportView`` (``rest.py:1085-1177``): an export is
+The one home of every custom-theme result shape: an export is
 ``{"custom_theme": {name, parent, templates}}``, ``templates`` mapping a template path to
 its source. That export, saved with ``--json``, is exactly what ``import --path``
 takes back.

@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes (``urls/apiurls/redirects.py``, #354): ``/api/v1/site/<d>/redirects/`` (GET
+Server routes: ``/api/v1/site/<d>/redirects/`` (GET
 paginated, POST) and ``.../redirects/<id>/`` (GET, PATCH, DELETE). A path redirect answers a
 request to a path the site has no page for, or to anything under it, with a 302 to
 ``target`` plus the rest of the path. Body fields (``path``, ``target``) come in ``--data``,

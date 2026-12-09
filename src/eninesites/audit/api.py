@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes (``services/manager/urls/apiurls/xeo.py``): ``POST
+Server routes: ``POST
 /api/v1/manager/<d>/xeo-audit/`` runs a full XEO audit synchronously (crawls the sitemap;
 can take a while) and ``GET /api/v1/manager/<d>/xeo-check/`` returns the latest stored one.
 """

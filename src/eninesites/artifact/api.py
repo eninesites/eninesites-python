@@ -4,8 +4,8 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes: ``/api/v1/site/<d>/artifacts/`` (``ArtifactListView``) and
-``/api/v1/site/<d>/artifacts/<slug>/`` (``ArtifactDetailView``), ``resources.py:93-147``.
+Server routes: ``/api/v1/site/<d>/artifacts/`` and
+``/api/v1/site/<d>/artifacts/<slug>/``.
 ``<slug>`` may be the artifact's name or its slug; the server tries the name first.
 """
 

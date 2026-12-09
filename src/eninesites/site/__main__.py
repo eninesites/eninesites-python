@@ -220,24 +220,15 @@ def subcommands() -> list[tuple[str, str]]:
         ),
         (
             "delete",
-            (
-                "Not available over the REST API: it exists only as `manage.py site"
-                " --delete`"
-            ),
+            "Not available over the REST API: it runs only on the server, for an administrator",
         ),
         (
             "check",
-            (
-                "Not available over the REST API: it exists only as `manage.py site"
-                " --check`"
-            ),
+            "Not available over the REST API: it runs only on the server, for an administrator",
         ),
         (
             "review",
-            (
-                "Not available over the REST API: it exists only as `manage.py site"
-                " --review`"
-            ),
+            "Not available over the REST API: it runs only on the server, for an administrator",
         ),
         ("select", "Set a default site, so you can leave out --domain"),
         ("randomize-subdomain", "Randomize the site's subdomain"),

@@ -5,8 +5,8 @@ nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
 ``theme list`` is ``GET /api/v1/site/<d>/themes/`` (a bare array). Creating, deleting,
-checking and reviewing themes exist only as the server's ``manage.py theme`` command
-(``services/manager/management/commands/theme.py``), so those verbs refuse.
+checking and reviewing themes run only on the server, for an administrator, so those verbs
+refuse.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
@@ -36,9 +36,11 @@ from .lib.results import (
 def create_theme(
     *, name: str | None = None, dry_run: bool = False
 ) -> CreateTheme | PlannedRequest:
-    """Refuse: scaffolding a theme is ``manage.py theme --create``."""
+    """Refuse: scaffolding a theme runs only on the server."""
     del name, dry_run
-    raise not_over_rest("theme create", "it exists only as `manage.py theme --create`")
+    raise not_over_rest(
+        "theme create", "it runs only on the server, for an administrator"
+    )
 
 
 def list_theme(
@@ -62,21 +64,27 @@ def list_theme(
 def delete_theme(
     *, name: str | None = None, force: bool = False, dry_run: bool = False
 ) -> DeleteTheme | PlannedRequest:
-    """Refuse: deleting a theme is ``manage.py theme --delete``."""
+    """Refuse: deleting a theme runs only on the server."""
     del name, force, dry_run
-    raise not_over_rest("theme delete", "it exists only as `manage.py theme --delete`")
+    raise not_over_rest(
+        "theme delete", "it runs only on the server, for an administrator"
+    )
 
 
 def check_theme(*, name: str | None = None, apply: bool = False) -> CheckTheme:
-    """Refuse: linting a theme is ``manage.py theme --check``."""
+    """Refuse: linting a theme runs only on the server."""
     del name, apply
-    raise not_over_rest("theme check", "it exists only as `manage.py theme --check`")
+    raise not_over_rest(
+        "theme check", "it runs only on the server, for an administrator"
+    )
 
 
 def review_theme(*, name: str | None = None) -> ReviewTheme:
-    """Refuse: a theme overview is ``manage.py theme --review``."""
+    """Refuse: a theme overview runs only on the server."""
     del name
-    raise not_over_rest("theme review", "it exists only as `manage.py theme --review`")
+    raise not_over_rest(
+        "theme review", "it runs only on the server, for an administrator"
+    )
 
 
 # The verbs the eninesites REST API has no endpoint for: each raises `ApiError` saying

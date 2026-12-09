@@ -1,7 +1,7 @@
 """The shapes the artifact image api returns: one TypedDict per verb, and its rows.
 
-The one home of every gallery result shape. Fields follow the server's
-``ArtifactImageSerializer`` with its nested ``MediaSerializer`` (``rest.py:329-358``).
+The one home of every gallery result shape. Fields follow the server's artifact image record
+with its nested media record.
 """
 
 from __future__ import annotations

@@ -1,9 +1,8 @@
 """The shapes the artifact AEO api returns: one TypedDict per verb, and its rows.
 
-The one home of every AEO result shape. Fields follow the server's
-``ArtifactXEODataSerializer`` (``rest.py:255-301``): the six W's plus FAQs. ``when_info``,
-``where_info``, ``how`` and ``extra_data`` are free-form JSON on the server, so they are
-typed as bounded JSON values (``lib.jsonvalue``).
+The one home of every AEO result shape. Fields follow the server's artifact AEO record:
+the six W's plus FAQs. ``when_info``, ``where_info``, ``how`` and ``extra_data`` are
+free-form JSON on the server, so they are typed as bounded JSON values (``lib.jsonvalue``).
 """
 
 from __future__ import annotations

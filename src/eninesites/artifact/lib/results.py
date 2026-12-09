@@ -5,9 +5,9 @@ them, and ``output()`` publishes them as JSON Schema; nothing restates them. A r
 holds JSON types only. Server rows are ``total=False``: only declared keys are kept, and a
 key the server omits is absent.
 
-Fields follow the server's ``ArtifactReadSerializer`` (``rest.py:113-138``: ``id``,
-``slug``, ``depth``, ``pnode_id``, ``children``, ``url``, ``pnc`` plus
-``ARTIFACT_EDITABLE_FIELDS``) and ``ArtifactSummarySerializer`` for children.
+Fields follow the server's artifact record (``id``, ``slug``, ``depth``, ``pnode_id``,
+``children``, ``url``, ``pnc`` plus the editable fields) and its summary record for
+children.
 """
 
 from __future__ import annotations

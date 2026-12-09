@@ -1,8 +1,8 @@
 """The shapes the urlmap api returns: one TypedDict per verb, and its rows.
 
-The one home of every URL-map result shape. A row follows the server's
-``URLMapSerializer`` (``rest.py:379-408``): ``artifact`` is the artifact's name;
-``is_canonical`` true is the address the projection renders at, null a redirect to it.
+The one home of every URL-map result shape. A row follows the server's URL map record:
+``artifact`` is the artifact's name; ``is_canonical`` true is the address the projection
+renders at, null a redirect to it.
 """
 
 from __future__ import annotations

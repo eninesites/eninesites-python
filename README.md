@@ -223,7 +223,7 @@ and `media/original/`), a `create.sh` that builds the site from nothing with thi
 
 These commands are declared but the eninesites REST API has no endpoint for them; each exits
 2 with a message naming where the operation lives instead: `site delete`, `site check`,
-`site review` and `theme create|delete|check|review` (server `manage.py` commands), and
+`site review` and `theme create|delete|check|review` (server-only, for an administrator), and
 `site propose` and `site build` (chat tools).
 
 ## Documentation

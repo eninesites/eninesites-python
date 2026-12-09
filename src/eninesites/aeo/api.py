@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes (``inspect.py:408-460``): ``GET /api/v1/manager/inspect/aeo/?url=`` inspects
+Server routes: ``GET /api/v1/manager/inspect/aeo/?url=`` inspects
 one URL (any authenticated user) and ``GET /api/v1/site/<d>/aeo/`` every sitemap URL of a
 site the caller is a member of.
 """

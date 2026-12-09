@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes (``resources.py:454-506``): ``.../artifacts/<slug>/images/`` (GET paginated,
+Server routes: ``.../artifacts/<slug>/images/`` (GET paginated,
 POST ``{"image": <media id>, "order"?: int}``, idempotent) and ``.../images/<id>/`` (GET,
 PATCH ``{"order": int}``, DELETE). An image sent without an order, or with 0, goes last.
 ``--media`` is the media item's id (``media list`` shows it); ``--id`` is a gallery entry's.

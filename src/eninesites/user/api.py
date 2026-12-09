@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes (``resources.py:756-827``): ``/api/v1/site/<d>/users/`` (GET paginated, POST
+Server routes: ``/api/v1/site/<d>/users/`` (GET paginated, POST
 ``{username, role}``) and ``.../users/<username>/`` (GET, POST ``{role}``, DELETE).
 Adding, changing and removing members needs the site's admin role. The server adds only
 users that already exist; it does not create accounts.

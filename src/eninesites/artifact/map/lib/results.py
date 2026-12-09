@@ -1,8 +1,7 @@
 """The shapes the artifact map api returns: one TypedDict per verb, and its rows.
 
-The one home of every map result shape. Fields follow the server's
-``ArtifactMapSerializer`` (``rest.py:304-326``) and the candidates view
-(``resources.py:394-415``). Server rows are ``total=False``.
+The one home of every map result shape. Fields follow the server's artifact map record and
+the candidates view. Server rows are ``total=False``.
 """
 
 from __future__ import annotations

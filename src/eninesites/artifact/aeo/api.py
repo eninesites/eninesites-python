@@ -4,10 +4,9 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server route: ``/api/v1/site/<d>/artifacts/<slug>/aeo/`` (``ArtifactXEODataView``,
-``resources.py:256-337``): GET, POST (create or replace), PATCH (partial; 404 when there is
-no data yet), DELETE. ``faqs`` in ``--data`` syncs the FAQ list: an item with ``id``
-updates, without creates, and an FAQ left out is deleted.
+Server route: ``/api/v1/site/<d>/artifacts/<slug>/aeo/``: GET, POST (create or replace),
+PATCH (partial; 404 when there is no data yet), DELETE. ``faqs`` in ``--data`` syncs the FAQ
+list: an item with ``id`` updates, without creates, and an FAQ left out is deleted.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the

@@ -83,20 +83,20 @@ def subcommands() -> list[tuple[str, str]]:
     return [
         (
             "create",
-            "Not available over the REST API: it exists only as `manage.py theme --create`",
+            "Not available over the REST API: it runs only on the server, for an administrator",
         ),
         ("list", "List themes selectable by this site"),
         (
             "delete",
-            "Not available over the REST API: it exists only as `manage.py theme --delete`",
+            "Not available over the REST API: it runs only on the server, for an administrator",
         ),
         (
             "check",
-            "Not available over the REST API: it exists only as `manage.py theme --check`",
+            "Not available over the REST API: it runs only on the server, for an administrator",
         ),
         (
             "review",
-            "Not available over the REST API: it exists only as `manage.py theme --review`",
+            "Not available over the REST API: it runs only on the server, for an administrator",
         ),
     ]
 
@@ -136,14 +136,14 @@ def parser() -> argparse.ArgumentParser:
     p_delete.add_argument(
         "--force",
         action="store_true",
-        help="Delete even if a site uses the theme (manage.py only)",
+        help="Delete even if a site uses the theme (server only)",
     )
     p_delete.set_defaults(func=_cmd_delete)
 
     p_check = sub.add_parser("check")
     p_check.add_argument("--name", help="Name of the site, theme, artifact, tag or URL")
     p_check.add_argument(
-        "--apply", action="store_true", help="Fix what the check finds (manage.py only)"
+        "--apply", action="store_true", help="Fix what the check finds (server only)"
     )
     p_check.set_defaults(func=_cmd_check)
 

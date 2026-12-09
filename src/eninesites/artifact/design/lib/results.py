@@ -1,7 +1,7 @@
 """The shapes the artifact design api returns: one TypedDict per verb, and its rows.
 
-The one home of every design result shape. Fields follow the server's
-``ArtifactDesignSerializer`` (``rest.py:225-242``). Server rows are ``total=False``.
+The one home of every design result shape. Fields follow the server's artifact design
+record. Server rows are ``total=False``.
 """
 
 from __future__ import annotations

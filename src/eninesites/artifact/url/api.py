@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes (#186): ``.../artifacts/<slug>/urls/`` (GET paginated by ``order, id``; POST
+Server routes: ``.../artifacts/<slug>/urls/`` (GET paginated by ``order, id``; POST
 ``{"external_url": <catalog id or name>, "order"?: int}``) and ``.../urls/<id>/`` (GET,
 PATCH ``{"external_url"?, "order"?}``, DELETE). A row links a catalog entry (``url list``)
 to the artifact: attach never creates an entry, and detach leaves it. Attaching an entry

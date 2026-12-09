@@ -1,7 +1,7 @@
 """The shapes the artifact tag api returns: one TypedDict per verb, and its rows.
 
 The one home of every artifact-tag result shape. A tag row follows the server's
-``TagSerializer`` (``rest.py:428-434``).
+tag record.
 """
 
 from __future__ import annotations

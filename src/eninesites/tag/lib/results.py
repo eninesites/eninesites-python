@@ -1,7 +1,6 @@
 """The shapes the tag api returns: one TypedDict per verb, and its rows.
 
-The one home of every tag result shape. A row follows the server's ``TagSerializer``
-(``rest.py:428-434``).
+The one home of every tag result shape. A row follows the server's tag record.
 """
 
 from __future__ import annotations

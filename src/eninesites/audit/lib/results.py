@@ -1,7 +1,7 @@
 """The shapes the audit api returns: one TypedDict per verb, and its rows.
 
-The one home of every XEO audit result shape. Fields follow ``XEOAuditRunView`` and
-``XEOCheckView`` (``siteops.py:296-373``), whose bodies the server wraps in
+The one home of every XEO audit result shape. Fields follow the server's audit run
+and check replies, whose bodies the server wraps in
 ``{"success": true, "data": ...}``; the api unwraps them. Finding entries are free-form on
 the server (strings, or objects for artifact-stage findings), so they are bounded JSON.
 """

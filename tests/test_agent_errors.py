@@ -139,7 +139,7 @@ def test_a_verb_with_no_endpoint_is_code_not_available(run_cli: Run) -> None:
     )
     record = refusal_of(err)
     assert (exit_code, record["code"]) == (2, "not_available")
-    assert "manage.py site --delete" in record["detail"]
+    assert "only on the server" in record["detail"]
 
 
 def test_text_mode_still_prints_the_sentence(server: FakeServer, run_cli: Run) -> None:

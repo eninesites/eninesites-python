@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes (``resources.py:514-587``): ``/api/v1/site/<d>/media/`` (GET paginated, POST
+Server routes: ``/api/v1/site/<d>/media/`` (GET paginated, POST
 multipart with one ``file`` part per file, 10 MB each; a duplicate returns the existing
 row) and ``.../media/<slug>/`` (GET, POST partial, DELETE).
 """

@@ -1,8 +1,8 @@
 """The shapes the aeo api returns: one TypedDict per verb, and its rows.
 
 The one home of every AEO-inspection result shape. A page follows the server's inspect
-envelope (``services/visitor/inspect.py:162-215``, ``354-376``); ``json_ld`` is the
-structured data the page emits, free-form, so it is bounded JSON.
+envelope; ``json_ld`` is the structured data the page emits, free-form, so it is bounded
+JSON.
 """
 
 from __future__ import annotations

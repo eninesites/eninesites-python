@@ -1,8 +1,8 @@
 """The shapes the url api returns: one TypedDict per verb, and its rows.
 
-The one home of every external-URL result shape. A row follows the server's
-``ExternalURLSerializer`` (``rest.py:361-376``): ``name`` is derived from the label by the
-server and is the entry's handle in every other call.
+The one home of every external-URL result shape. A row follows the server's external URL
+record: ``name`` is derived from the label by the server and is the entry's handle in every
+other call.
 """
 
 from __future__ import annotations

@@ -4,10 +4,9 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Each verb reaches the eninesites REST API through ``lib.client`` (server routes in
-``services/manager/urls/apiurls/sites.py``). ``site select`` is local: it records the site
-later commands use when ``--domain`` is not given. ``delete``, ``check``, ``review``,
-``propose`` and ``build`` have no REST endpoint and refuse.
+Each verb reaches the eninesites REST API through ``lib.client``. ``site select`` is local:
+it records the site later commands use when ``--domain`` is not given. ``delete``,
+``check``, ``review``, ``propose`` and ``build`` have no REST endpoint and refuse.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
@@ -55,7 +54,7 @@ from .lib.results import (
     SiteRow,
 )
 
-#: ``?dl=`` formats ``SiteDetailView.get`` serves; each is saved under its own extension.
+#: ``?dl=`` formats the site download serves; each is saved under its own extension.
 DUMP_FORMATS = ("json", "zip")
 
 
@@ -182,7 +181,7 @@ def load_site(
     The server wipes the site's content and loads the file; there is no merge. The media
     library stays: every media name the file uses must already be in it, or the server
     refuses with ``missing_media`` and changes nothing. ``site dump --format json`` writes
-    such a file. Creating a new site from a file is ``manage.py site --load``.
+    such a file. Creating a new site from a file runs only on the server.
     """
     source = _source(path, "site load", "a .json from `site dump --format json`")
     if source.suffix.lower() == ".zip":
@@ -207,7 +206,7 @@ def restore_site(
     """Replace the site with a .zip backup: ``POST /api/v1/site/<d>/``, the file uploaded.
 
     The server wipes the site's content and media and restores the archive's; there is no
-    merge. Restoring into a fresh site is ``manage.py site --load x.zip``.
+    merge. Restoring into a fresh site runs only on the server.
     """
     source = _source(path, "site restore", "a .zip from `site dump --format zip`")
     if source.suffix.lower() != ".zip":
@@ -315,21 +314,27 @@ def _section(body: dict[str, object], key: str, **fields: str | bool | None) -> 
 def delete_site(
     *, domain: str | None = None, dry_run: bool = False
 ) -> DeleteSite | PlannedRequest:
-    """Refuse: the REST API has no site DELETE (``SiteDetailView`` serves GET and POST)."""
+    """Refuse: the REST API has no site DELETE; the site route serves GET and POST."""
     del domain, dry_run
-    raise not_over_rest("site delete", "it exists only as `manage.py site --delete`")
+    raise not_over_rest(
+        "site delete", "it runs only on the server, for an administrator"
+    )
 
 
 def check_site(*, domain: str | None = None) -> CheckSite:
-    """Refuse: the site health check exists only as ``manage.py site --check``."""
+    """Refuse: the site health check runs only on the server."""
     del domain
-    raise not_over_rest("site check", "it exists only as `manage.py site --check`")
+    raise not_over_rest(
+        "site check", "it runs only on the server, for an administrator"
+    )
 
 
 def review_site(*, domain: str | None = None) -> ReviewSite:
-    """Refuse: the site overview exists only as ``manage.py site --review``."""
+    """Refuse: the site overview runs only on the server."""
     del domain
-    raise not_over_rest("site review", "it exists only as `manage.py site --review`")
+    raise not_over_rest(
+        "site review", "it runs only on the server, for an administrator"
+    )
 
 
 @writes

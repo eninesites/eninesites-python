@@ -1,7 +1,7 @@
 """The shapes the artifact role api returns: one TypedDict per verb.
 
 The one home of every role result shape. The server answers every role call with the
-artifact's sorted role codes, ``{"roles": [...]}`` (``resources.py:201-253``).
+artifact's sorted role codes, ``{"roles": [...]}``.
 """
 
 from __future__ import annotations

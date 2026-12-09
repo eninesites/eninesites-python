@@ -6,7 +6,7 @@ type: boolean
 required: false
 defined: false
 position: []
-summary: "Delete even if a site uses the theme (manage.py only)"
+summary: "Delete even if a site uses the theme (server only)"
 pnode: [README.md]
 bearing: contract
 ---

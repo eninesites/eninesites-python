@@ -275,7 +275,7 @@ def test_the_cli_sends_the_path_and_has_no_file_switch(
     assert "unrecognized arguments: --file" in err
 
 
-# Flags no REST endpoint takes: the server's manage.py flags, and restore's merge/clobber
+# Flags no REST endpoint takes: the server-only flags, and restore's merge/clobber
 # modes, which the server dropped (a restore always replaces).
 NOT_OVER_REST_FLAGS: list[tuple[str, str]] = [
     ("create", "--user"),

@@ -1,7 +1,6 @@
 """The shapes the media api returns: one TypedDict per verb, and its rows.
 
-The one home of every media result shape. A row follows the server's ``MediaSerializer``
-(``rest.py:329-342``).
+The one home of every media result shape. A row follows the server's media record.
 """
 
 from __future__ import annotations

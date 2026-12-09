@@ -4,11 +4,10 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server route: ``/api/v1/site/<d>/artifacts/<slug>/roles/`` (``ArtifactRoleView``,
-``resources.py:176-253``): GET lists, PUT replaces, POST adds one. The server has no route
-to remove one role (its own docstring, ``resources.py:190-191``), so ``unassign`` is a GET
-followed by a PUT of the remaining roles: two real endpoints, and not atomic, so a
-concurrent change between the two calls can be lost.
+Server route: ``/api/v1/site/<d>/artifacts/<slug>/roles/``: GET lists, PUT replaces, POST
+adds one. The server has no route to remove one role, so ``unassign`` is a GET followed by a
+PUT of the remaining roles: two real endpoints, and not atomic, so a concurrent change
+between the two calls can be lost.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the

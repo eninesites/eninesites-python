@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server route: ``GET /api/v1/plans/`` (#191), a bare array, cheapest first. Every slug it
+Server route: ``GET /api/v1/plans/``, a bare array, cheapest first. Every slug it
 lists is a ``plan`` that ``POST /api/v1/site/`` accepts for the caller right now, so it is
 what ``site create --plan`` and ``site copy --plan`` take. Plans are not per site: the
 route takes no domain.

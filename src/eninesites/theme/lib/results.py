@@ -1,8 +1,8 @@
 """The shapes the theme api returns: one TypedDict per verb, and its rows.
 
-The one home of every theme result shape. A row follows ``ThemeListView``
-(``rest.py:1056-1082``). ``create``, ``delete``, ``check`` and ``review`` have no REST
-endpoint, so their types stay empty: they never return.
+The one home of every theme result shape. A row is one theme in the server's theme list.
+``create``, ``delete``, ``check`` and ``review`` have no REST endpoint, so their types stay
+empty: they never return.
 """
 
 from __future__ import annotations

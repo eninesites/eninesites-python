@@ -1,6 +1,6 @@
 """The shapes the seo api returns: one TypedDict per verb, and its rows.
 
-The one home of every SEO-page result shape. A row follows the server's ``SEOPageSerializer``:
+The one home of every SEO-page result shape. A row follows the server's SEO page record:
 ``canonical`` is the page's canonical URL, unique per site.
 """
 

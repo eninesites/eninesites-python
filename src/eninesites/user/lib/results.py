@@ -1,7 +1,7 @@
 """The shapes the user api returns: one TypedDict per verb, and its rows.
 
-The one home of every site-user result shape. A row follows the server's
-``UserSerializer`` (``rest.py:411-425``): a site membership and its role.
+The one home of every site-user result shape. A row follows the server's site user record: a
+site membership and its role.
 """
 
 from __future__ import annotations

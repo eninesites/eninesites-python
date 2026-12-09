@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server route (``urls/apiurls/redirects.py``, #355): ``/api/v1/site/<d>/cookie-redirect/``
+Server route: ``/api/v1/site/<d>/cookie-redirect/``
 (GET, PUT, DELETE). A site has at most one homepage cookie redirect: a GET or HEAD to ``/``
 carrying ``cookie_name`` with exactly ``cookie_value`` answers 302 to ``target``. PUT sets
 all three fields, creating the redirect or replacing it whole. A site with none answers GET

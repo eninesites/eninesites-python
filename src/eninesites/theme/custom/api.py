@@ -4,9 +4,9 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server route: ``/api/v1/site/<d>/custom-themes/`` (``CustomThemeExportImportView``,
-``rest.py:1085-1177``): GET ``?name=`` exports, POST imports (creating or replacing the
-templates) and makes it the live theme only when asked, DELETE ``?name=`` removes one.
+Server route: ``/api/v1/site/<d>/custom-themes/``: GET ``?name=`` exports, POST imports
+(creating or replacing the templates) and makes it the live theme only when asked, DELETE
+``?name=`` removes one.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the

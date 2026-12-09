@@ -4,8 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server route: ``/api/v1/site/<d>/artifacts/<slug>/design/`` (``ArtifactDesignView``,
-``resources.py:155-173``). The POST is a partial create-or-update.
+Server route: ``/api/v1/site/<d>/artifacts/<slug>/design/``. The POST is a partial create-or-update.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the

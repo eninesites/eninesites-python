@@ -4,7 +4,7 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-Server routes (``resources.py:887-946``): ``.../artifacts/<slug>/tags/`` (GET a bare array,
+Server routes: ``.../artifacts/<slug>/tags/`` (GET a bare array,
 POST ``{"tag": <tag slug>}``, idempotent) and ``.../tags/<tag slug>/`` (DELETE). Tags go on
 depth-1 and depth-2 artifacts only; the server refuses others with a 400.
 """

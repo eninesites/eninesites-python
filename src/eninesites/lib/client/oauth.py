@@ -61,6 +61,11 @@ CLIENT_NAME = "eninesites CLI"
 LOGIN_TIMEOUT = 300.0
 TIMEOUT_SECONDS = 60.0
 LOGIN_AGAIN = "Run `python -m eninesites login` to sign in again."
+#: Why a write failed on a login granted only ``read`` (``config.read_only``).
+READ_ONLY = (
+    'this browser login can only read: "Can make changes" was unticked when it was '
+    "approved. Run `python -m eninesites login` again and leave it ticked."
+)
 
 
 class Reply(Protocol):  # pylint: disable=too-few-public-methods  # a shape, not a class
@@ -239,12 +244,16 @@ def stored(client_id: str, tokens: dict[str, Any]) -> dict[str, str]:
     lifetime = tokens.get("expires_in")
     seconds = lifetime if isinstance(lifetime, int) else 0
     expires = datetime.now(UTC) + timedelta(seconds=seconds)
-    return {
+    keys = {
         "oauth_access_token": access,
         "oauth_refresh_token": refresh,
         "oauth_expires_at": expires.isoformat(timespec="seconds"),
         "oauth_client_id": client_id,
     }
+    scope = tokens.get("scope")
+    if isinstance(scope, str):  # what was granted, which the approver may have narrowed
+        keys["oauth_scope"] = scope
+    return keys
 
 
 def renew(settings: Settings, sent: str, send: Send) -> str:

@@ -244,7 +244,14 @@ class Client:
             sleep(wait)
             reply = self._send(method, url, data, content_type)
         if reply.status >= 400:
-            raise refusal(method, path, reply)
+            refused = refusal(method, path, reply)
+            if (
+                reply.status == 403
+                and method != "GET"
+                and credentials.read_only(self.settings)
+            ):
+                raise refused.reworded(f"{method} {path}: {oauth.READ_ONLY}")
+            raise refused
         return reply
 
     def _send(

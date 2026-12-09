@@ -39,6 +39,11 @@ dependencies = [
     # direct runtime imports only. Pin major / minor as needed.
 ]
 
+# `eninesites <noun> <verb>`: how a pipx install is used (pipx refuses a package with no
+# command, and its venv is out of reach of `python -m`).
+[project.scripts]
+eninesites = "eninesites.__main__:console"
+
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"

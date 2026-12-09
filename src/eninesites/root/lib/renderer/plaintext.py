@@ -22,6 +22,11 @@ def print_login(result: LoginRoot) -> None:
     )
     what = "Browser login" if result["auth"] == "browser" else "Key"
     text.line(f"{what} {result['api_key']} saved to {result['config_path']}")
+    if result["read_only"]:
+        text.line(
+            'Note: this login can only read; "Can make changes" was unticked. Run '
+            "`python -m eninesites login` again and leave it ticked to make changes."
+        )
 
 
 def print_logout(result: LogoutRoot) -> None:
@@ -68,6 +73,11 @@ def print_config(result: ConfigRoot) -> None:
             ),
             "api key": shown(result["api_key"], result["api_key_source"]),
             "token expires": result["token_expires"] or "-",
+            "access": (
+                "read only"
+                if result["read_only"]
+                else "read and write" if result["auth"] else "-"
+            ),
             "site": shown(result["site"], result["site_source"]),
         }
     )

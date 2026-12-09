@@ -137,6 +137,58 @@ def test_a_dry_run_shows_the_registration_and_sends_nothing(server: FakeServer) 
     assert not server.calls
 
 
+def test_a_login_approved_without_write_is_stored_and_reported_read_only(
+    server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(oauth, "open_browser", browser())
+    server.add("POST", "/o/register/", {"client_id": "cid"}, status=201)
+    server.add("POST", "/o/token/", {**TOKENS, "scope": "read"})
+    server.add("GET", "/api/v1/site/", [])
+    result = dryrun.done(root.login_root())
+    assert result["read_only"] is True
+    assert config.load()["default"]["oauth_scope"] == "read"
+    monkeypatch.delenv(credentials.ENV_API_KEY)
+    assert root.config_root()["read_only"] is True
+
+
+def test_a_login_approved_with_write_is_not_read_only(
+    server: FakeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(oauth, "open_browser", browser())
+    server.add("POST", "/o/register/", {"client_id": "cid"}, status=201)
+    server.add("POST", "/o/token/", {**TOKENS, "scope": "read write"})
+    server.add("GET", "/api/v1/site/", [])
+    assert dryrun.done(root.login_root())["read_only"] is False
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_a_write_refused_on_a_read_only_login_says_to_log_in_again(
+    server: FakeServer,
+) -> None:
+    store("default", oauth_scope="read")
+    denied = {"detail": "This token can only read. Make a token that can make changes."}
+    server.add("POST", "/api/v1/site/example.com/tags/", denied, status=403)
+    with pytest.raises(ApiError, match='"Can make changes" was unticked') as caught:
+        tag.create_tag(name="news")
+    assert caught.value.status == 403 and "eninesites login" in str(caught.value)
+
+
+@pytest.mark.usefixtures("signed_in")
+def test_a_403_on_a_login_that_can_write_keeps_the_servers_message(
+    server: FakeServer,
+) -> None:
+    store("default", oauth_scope="read write")
+    server.add(
+        "POST",
+        "/api/v1/site/example.com/tags/",
+        {"detail": "Only admins can perform this action."},
+        status=403,
+    )
+    with pytest.raises(ApiError, match="Only admins") as caught:
+        tag.create_tag(name="news")
+    assert "unticked" not in str(caught.value)
+
+
 @pytest.mark.usefixtures("signed_in")
 def test_a_refused_token_is_renewed_once_and_the_call_resent(
     server: FakeServer,

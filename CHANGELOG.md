@@ -12,6 +12,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- An `eninesites` command, so a pipx install works: `eninesites site list` runs
+  `python -m eninesites.site list`. Before this pipx refused the package, which declared no
+  command, and could not reach `python -m eninesites` in its own environment either.
+
+- A browser login approved with "Can make changes" unticked (server API 5.8) can only read.
+  `login` now says so, `config` shows it (`access`, `read_only`), and a write refused for it
+  says to log in again and leave the box ticked, instead of the server's advice to make a new
+  token.
+
 - `redirect list|create|get|update|delete`: a site's path redirects. A request to a path the
   site has no page for, or to anything under it, answers 302 to an https address on a
   subdomain of the site's domains. `create --data` takes `{"path": ..., "target": ...}`; a
@@ -114,6 +123,9 @@ All notable changes to this project are documented in this file. The format is b
   now reads as an unknown flag.
 
 ### Fixed
+
+- Under `--json`, `plan list` and the `artifact.url` commands print a refusal as one JSON
+  document on stderr, as every other command does; they printed a plain-text line.
 
 - `site create --help` and `site configure --help` no longer say `--theme` defaults to
   `bauhaus`. The CLI sends no theme when the flag is left out, and a site created without one

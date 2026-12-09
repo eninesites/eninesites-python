@@ -92,7 +92,8 @@ def login_root(
             api_key_source="browser login",
             auth="bearer",
         )
-        changes: dict[str, str | None] = {**keys, "api_key": None}
+        # Every browser key is replaced, so a scope the server no longer sends is not kept.
+        changes: dict[str, str | None] = {**oauth.discarded(), **keys, "api_key": None}
     else:
         if not key:
             raise ApiError(
@@ -130,6 +131,7 @@ def login_root(
         "config_path": str(path),
         "base_url": settings.base_url,
         "auth": "browser" if browser else "api_key",
+        "read_only": browser and config.read_only(keys),
         "api_key": credentials.redact(settings.api_key),
         "sites": len(sites) if isinstance(sites, list) else 0,
     }
@@ -204,6 +206,7 @@ def config_root(
             if settings.auth == "bearer"
             else None
         ),
+        "read_only": credentials.read_only(settings),
         "api_key": credentials.redact(settings.api_key),
         "api_key_source": settings.api_key_source,
         "site": settings.site,

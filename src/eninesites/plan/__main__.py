@@ -9,6 +9,11 @@ the text view. ``main()`` is ``lib.cli.run``: an ``ApiError`` the api raises is 
 stderr and its ``exit_code`` returned.
 """
 
+# Every node's `main` and `output` are the same lines, because racecar's audit reads each
+# node's own; the repetition across nouns is that form's, so pylint's duplicate-code check
+# does not apply here.
+# pylint: disable=duplicate-code
+
 from __future__ import annotations
 
 import argparse
@@ -72,7 +77,14 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Run one verb; with none, list the sub-nouns, or print the help when there are none."""
     listing = _print_commands if commands() else None
-    return run(parser(), argv, refusal=ApiError, error=plaintext.error, listing=listing)
+    return run(
+        parser(),
+        argv,
+        refusal=ApiError,
+        error=plaintext.error,
+        listing=listing,
+        json_error=json_renderer.error,
+    )
 
 
 def output() -> list[tuple[dict[str, object], dict[str, object]]]:

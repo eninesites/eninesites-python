@@ -17,12 +17,15 @@ class LoginRoot(TypedDict):
     """What ``login`` returns: the project the credential was stored under, and its check.
 
     ``auth`` is ``api_key`` or ``browser``; ``api_key`` is that credential, redacted.
+    ``read_only`` is true for a browser login approved with "Can make changes" unticked:
+    every write it sends is refused.
     """
 
     project_name: str
     config_path: str
     base_url: str
     auth: str
+    read_only: bool
     api_key: str | None
     sites: int
 
@@ -56,6 +59,8 @@ class ConfigRoot(TypedDict):
     #: expiry (ISO 8601). It renews itself on use, so an expired one is not a problem.
     auth: str | None
     token_expires: str | None
+    #: True for a browser login that can only read; False otherwise.
+    read_only: bool
     api_key: str | None
     api_key_source: str | None
     site: str | None

@@ -21,6 +21,9 @@ stderr and its ``exit_code`` returned.
 from __future__ import annotations
 
 import argparse
+import importlib
+import importlib.util
+import sys
 
 from eninesites.errors import ApiError
 from eninesites.lib import dryrun
@@ -172,6 +175,30 @@ def main(argv: list[str] | None = None) -> int:
 def output() -> list[tuple[dict[str, object], dict[str, object]]]:
     """(params, schema) per verb, generated from each api function's return type."""
     return [({"phase": verb}, returns(fn)) for verb, fn in sorted(api.VERBS.items())]
+
+
+def console(argv: list[str] | None = None) -> int:
+    """The ``eninesites`` command that ``pip`` and ``pipx`` install (``[project.scripts]``).
+
+    ``eninesites <noun> <verb> ...`` runs ``python -m eninesites.<noun> <verb> ...``, a
+    sub-noun dotted as there (``eninesites artifact.url list``); any other first word is one
+    of this node's own verbs (``eninesites login``). pipx installs the package in a venv of
+    its own, where ``python -m`` cannot reach it, so this command is how a pipx install is
+    used.
+    """
+    words = list(sys.argv[1:] if argv is None else argv)
+    if words and _is_noun(words[0]):
+        node = importlib.import_module(f"eninesites.{words[0]}.__main__")
+        return int(node.main(words[1:]))
+    return main(words)
+
+
+def _is_noun(word: str) -> bool:
+    """Whether ``word`` names a noun listed in ``commands()``, or one of its sub-nouns."""
+    parts = word.split(".")
+    if parts[0] not in dict(commands()) or not all(p.isidentifier() for p in parts):
+        return False
+    return importlib.util.find_spec(f"eninesites.{word}.__main__") is not None
 
 
 if __name__ == "__main__":

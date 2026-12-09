@@ -34,6 +34,11 @@ The CLI needs Python 3.12 or later. It is not on PyPI yet; install it from GitHu
 pipx install git+https://github.com/eninesites/eninesites-python
 ```
 
+pipx installs the `eninesites` command. Type it where this README says `python -m
+eninesites`: `eninesites login`, `eninesites site list`, and a sub-noun with its dot,
+`eninesites artifact.url list`. pipx keeps the package in its own environment, so `python -m
+eninesites` does not find it there. A pip install gets both forms.
+
 ### pip
 
 ```sh
@@ -76,7 +81,8 @@ python -m eninesites login                 # opens the browser; sign in and appr
 A browser login sends `Authorization: Bearer <token>`. The CLI listens on `127.0.0.1` for the
 browser's answer, so the browser must run on the same machine; it gives up after 5 minutes.
 The token renews itself when it expires, and `logout` revokes it at the server. Only a plan
-with API access can approve a login. Running two commands at once is safe: the config file is
+with API access can approve a login. Leave "Can make changes" ticked on the approval page:
+unticked, the login can only read, `login` and `config` say so, and every write is refused. Running two commands at once is safe: the config file is
 locked while a token is renewed.
 
 An API key is sent as `Authorization: Token <key>`; use one where there is no browser, such as

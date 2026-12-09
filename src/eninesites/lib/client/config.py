@@ -48,7 +48,17 @@ OAUTH_KEYS = (
     "oauth_refresh_token",
     "oauth_expires_at",
     "oauth_client_id",
+    "oauth_scope",
 )
+
+
+def read_only(profile: dict[str, str]) -> bool:
+    """Whether a browser login was granted no ``write``: the approver unticked "Can make
+    changes" (server API 5.8). A login stored before the scope was recorded counts as able
+    to write, as it was granted then."""
+    scope = profile.get("oauth_scope")
+    return scope is not None and "write" not in scope.split()
+
 
 Profiles = dict[str, dict[str, str]]
 

@@ -152,6 +152,19 @@ def require_key(settings: Settings) -> str:
     )
 
 
+def read_only(settings: Settings) -> bool:
+    """Whether the credential is a browser login granted only ``read`` (``config.read_only``).
+
+    Read from the profile when asked, not kept in ``Settings``: only a refused write and
+    ``config`` need it.
+    """
+    if settings.auth != "bearer":
+        return False
+    return config.read_only(
+        config.load(settings.config_path).get(settings.project_name, {})
+    )
+
+
 def require_site(settings: Settings) -> str:
     """The site a site-scoped command acts on, or a refusal naming the three ways to set it."""
     if settings.site:

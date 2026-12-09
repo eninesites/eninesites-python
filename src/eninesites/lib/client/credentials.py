@@ -28,6 +28,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from eninesites.errors import ApiError
+from eninesites.lib.cli import spelled
 
 from . import config
 
@@ -142,12 +143,13 @@ def require_key(settings: Settings) -> str:
             f'You provided the project name "{settings.project_name}" (either via the '
             f'"--project-name" flag or the "{ENV_PROJECT}" environment variable), but no '
             "API key or browser login for that project was found. Run "
-            f"`python -m eninesites login --project-name={settings.project_name}`"
+            f"`{spelled('eninesites', 'login')} --project-name={settings.project_name}`"
             " (add --with-token to log in with a key)."
         )
     raise ApiError(
-        "You have not logged in yet. Run `python -m eninesites login` to sign in through "
-        "your browser, or `python -m eninesites login --with-token` with an API key, set "
+        f"You have not logged in yet. Run `{spelled('eninesites', 'login')}` to sign in "
+        f"through your browser, or `{spelled('eninesites', 'login')} --with-token` with an "
+        "API key, set "
         f"{ENV_API_KEY}, or pass --api-key <key>."
     )
 
@@ -171,7 +173,7 @@ def require_site(settings: Settings) -> str:
         return settings.site.strip()
     raise ApiError(
         "No site given. Pass --domain <domain>, set "
-        f"{ENV_SITE}, or run `python -m eninesites.site select --domain <domain>`."
+        f"{ENV_SITE}, or run `{spelled('eninesites.site', 'select')} --domain <domain>`."
     )
 
 

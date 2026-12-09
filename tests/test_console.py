@@ -1,4 +1,4 @@
-"""The installed ``eninesites`` command, and the one refusal shape every node's ``main`` keeps.
+"""The installed ``eninesites`` command, and how every command is spelled under it.
 
 ``console`` is what ``[project.scripts]`` installs: pipx keeps the package in a venv that
 ``python -m`` cannot reach, so ``eninesites <noun> <verb>`` must run each noun itself. The
@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -17,8 +18,10 @@ from pathlib import Path
 import pytest
 from conftest import FakeServer
 
+import eninesites.artifact.__main__ as artifact
 import eninesites.plan.__main__ as plan
 from eninesites import __main__ as root
+from eninesites.lib.cli import spelled
 
 Run = Callable[..., tuple[int, str, str]]
 SRC = Path(__file__).resolve().parents[1] / "src" / "eninesites"
@@ -83,3 +86,27 @@ def test_every_node_prints_a_refusal_as_json_under_json(main_file: Path) -> None
     assert calls, f"{main_file} has no run(...) call"
     for call in calls:
         assert "json_error" in {k.arg for k in call.keywords}, main_file
+
+
+def test_under_python_m_every_command_is_spelled_with_python_m() -> None:
+    assert spelled("eninesites.artifact.url", "list") == (
+        "python -m eninesites.artifact.url list"
+    )
+
+
+def test_under_the_installed_command_it_is_spelled_as_typed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["/home/u/.local/bin/eninesites"])
+    assert spelled("eninesites", "login") == "eninesites login"
+    assert spelled("eninesites.artifact.url", "list") == "eninesites artifact.url list"
+    assert plan.parser().prog == "eninesites plan"
+    assert "eninesites artifact.url" in str(artifact.parser().epilog)
+
+
+def test_usage_follows_the_installed_command(
+    monkeypatch: pytest.MonkeyPatch, run_cli: Run
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["/home/u/.local/bin/eninesites"])
+    code, out, _ = run_cli(root.console, [])
+    assert code == 0 and "eninesites site " in out and "python -m" not in out

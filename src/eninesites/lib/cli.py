@@ -44,6 +44,7 @@ import json
 import sys
 from collections.abc import Callable, Iterable
 from gettext import gettext
+from pathlib import Path
 from typing import Any, NoReturn, TypeVar, overload
 
 _N = TypeVar("_N")
@@ -56,6 +57,24 @@ INVALID = gettext("invalid choice: %(value)r (choose from %(choices)s)").split(
 UNRECOGNIZED = gettext("unrecognized arguments: %s")
 #: A required mutually exclusive group left empty: `one of the arguments --a --b is required`.
 ONE_OF = gettext("one of the arguments %s is required").split("%s", maxsplit=1)
+
+#: The spelling every usage line starts with when ``python -m`` started the process.
+PYTHON_M = "python -m "
+
+
+def spelled(module: str, *words: str) -> str:
+    """The command that runs ``module`` with ``words``, spelled the way this process started.
+
+    ``python -m eninesites.artifact.url list`` by default. Started as the installed
+    ``eninesites`` command (``[project.scripts]``, ``console`` in ``eninesites.__main__``),
+    whose ``sys.argv[0]`` is the command itself, it is ``eninesites artifact.url list``: that
+    command takes a sub-noun as one dotted word.
+    """
+    package, _, node = module.partition(".")
+    if Path(sys.argv[0]).name != package:
+        return " ".join([f"{PYTHON_M}{module}", *words])
+    return " ".join([package, *([node] if node else []), *words])
+
 
 #: Where a verb's parser records itself on the namespace when argparse chooses it.
 _CHOSEN = "_cli_verb_parser"
@@ -90,7 +109,7 @@ def print_commands(
 
     Each discovery node still exposes its own `_print_commands()` (the symbol is the
     architecture, and a child may not inherit it from a parent), but the identical
-    rendering lives here once. Every line is a full `python -m ...` invocation, runnable
+    rendering lives here once. Every line is a full invocation (`spelled`), runnable
     as printed, which argparse's bare verb names are not.
 
     Flat by default. With `kinds`, a `name -> key` map covering every noun and verb, the
@@ -98,10 +117,10 @@ def print_commands(
     verb that writes is visibly apart from one that only reads. An entry missing from
     `kinds`, or keyed outside `sections`, raises: a new verb cannot silently drop out.
     """
-    rows = [(n, f"python -m {pkg}.{n}", d) for n, d in nodes]
-    rows += [(n, f"python -m {pkg} {n}", d) for n, d in verbs or []]
+    rows = [(n, spelled(f"{pkg}.{n}"), d) for n, d in nodes]
+    rows += [(n, spelled(pkg, n), d) for n, d in verbs or []]
     width = max((len(path) for _, path, _ in rows), default=0)
-    print(f"python -m {pkg}\n")
+    print(spelled(pkg) + "\n")
     if kinds is None:
         for index, (_, path, desc) in enumerate(rows):
             if index == len(nodes) and nodes:
@@ -188,6 +207,13 @@ class VerbParser(argparse.ArgumentParser):
     decision, 2026-10-06; proposed to racecar for the template.
     """
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Build the parser, its ``python -m`` prog respelled for the process (``spelled``)."""
+        prog = kwargs.get("prog")
+        if isinstance(prog, str) and prog.startswith(PYTHON_M):
+            kwargs["prog"] = spelled(prog[len(PYTHON_M) :])
+        super().__init__(*args, **kwargs)
+
     def error(self, message: str) -> NoReturn:
         """Answer a bad invocation: help, then what was wrong; or, under --json, the JSON."""
         needed = None
@@ -227,11 +253,16 @@ class NounParser(VerbParser):
         self._verb_action = None
         if nodes:
             prog = str(kwargs.get("prog", ""))
-            width = max(len(n) for n, _ in nodes)
-            listed = "\n".join(f"  {prog}.{n.ljust(width)}   {d}" for n, d in nodes)
+            module = prog[len(PYTHON_M) :] if prog.startswith(PYTHON_M) else None
+            paths = [
+                (spelled(f"{module}.{n}") if module else f"{prog}.{n}", d)
+                for n, d in nodes
+            ]
+            width = max(len(path) for path, _ in paths)
+            listed = "\n".join(f"  {path.ljust(width)}   {d}" for path, d in paths)
             kwargs["epilog"] = f"contained nodes:\n{listed}"
             kwargs["formatter_class"] = argparse.RawDescriptionHelpFormatter
-        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        super().__init__(*args, **kwargs)
 
     def add_subparsers(self, **kwargs: Any) -> Any:
         """Add the verbs, as `VerbParser`s unless told otherwise, and remember them."""

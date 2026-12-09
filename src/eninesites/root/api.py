@@ -30,6 +30,7 @@ from typing import Any
 
 from eninesites.errors import ApiError, ErrorResult
 from eninesites.lib import dryrun
+from eninesites.lib.cli import spelled
 from eninesites.lib.client import config, credentials, http, oauth
 from eninesites.lib.client.http import Client
 from eninesites.lib.dryrun import PlannedRequest, writes
@@ -98,7 +99,7 @@ def login_root(
         if not key:
             raise ApiError(
                 "login: no API key given. With --with-token, type it at the prompt or "
-                "pipe it on stdin; or pass --api-key <key>. `python -m eninesites login` "
+                f"pipe it on stdin; or pass --api-key <key>. `{spelled('eninesites', 'login')}` "
                 "alone signs in through your browser."
             )
         settings = dataclasses.replace(

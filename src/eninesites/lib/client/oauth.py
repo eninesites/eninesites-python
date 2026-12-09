@@ -42,6 +42,7 @@ from urllib import request
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from eninesites.errors import ApiError
+from eninesites.lib.cli import spelled
 
 from . import config
 from .credentials import Settings
@@ -60,11 +61,11 @@ CLIENT_NAME = "eninesites CLI"
 #: How long ``sign_in`` waits for the browser before giving up, in seconds.
 LOGIN_TIMEOUT = 300.0
 TIMEOUT_SECONDS = 60.0
-LOGIN_AGAIN = "Run `python -m eninesites login` to sign in again."
+LOGIN_AGAIN = f"Run `{spelled('eninesites', 'login')}` to sign in again."
 #: Why a write failed on a login granted only ``read`` (``config.read_only``).
 READ_ONLY = (
     'this browser login can only read: "Can make changes" was unticked when it was '
-    "approved. Run `python -m eninesites login` again and leave it ticked."
+    f"approved. Run `{spelled('eninesites', 'login')}` again and leave it ticked."
 )
 
 

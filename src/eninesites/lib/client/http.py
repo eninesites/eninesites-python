@@ -54,12 +54,13 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from eninesites.errors import ApiError
 from eninesites.lib import dryrun
+from eninesites.lib.cli import spelled
 
 from . import credentials, oauth
 from .credentials import Settings
 
 TIMEOUT_SECONDS = 60.0
-#: The server's page-size cap (``services/manager/api/v1/pagination.py``).
+#: The server's page-size cap.
 PAGE_SIZE = 200
 #: A runaway guard for pagination: 200 pages of 200 is 40,000 rows.
 MAX_PAGES = 200
@@ -392,7 +393,8 @@ def describe_error(
         head += f": {text[:200]}"
     if reply.status == 401:
         head = head.rstrip(".") + (
-            ". Check the API key: `python -m eninesites config` shows which one is used."
+            f". Check the API key: `{spelled('eninesites', 'config')}` shows which one "
+            "is used."
         )
     wait = retry_after(reply)
     if reply.status == 429 and wait is not None:

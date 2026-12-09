@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 
+from eninesites.lib.cli import spelled
 from eninesites.lib.renderer import text
 
 from ..results import ConfigRoot, DescribeRoot, LoginRoot, LogoutRoot
@@ -25,7 +26,7 @@ def print_login(result: LoginRoot) -> None:
     if result["read_only"]:
         text.line(
             'Note: this login can only read; "Can make changes" was unticked. Run '
-            "`python -m eninesites login` again and leave it ticked to make changes."
+            f"`{spelled('eninesites', 'login')}` again and leave it ticked to make changes."
         )
 
 

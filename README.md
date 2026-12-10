@@ -229,7 +229,7 @@ These commands are declared but the eninesites REST API has no endpoint for them
 ## Documentation
 
 Each command documents itself with `--help`. The words the commands use are declared in
-[`docs/lexicon/`](docs/lexicon/README.md).
+[`docs/lexicon/`](https://github.com/eninesites/eninesites-python/blob/main/docs/lexicon/README.md).
 
 ## Feedback
 

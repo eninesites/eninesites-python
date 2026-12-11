@@ -2,7 +2,7 @@
 name: update
 kind: verb
 domain: [eninesites]
-params: [id, domain, api-key, base-url, project-name, data, dry-run]
+params: [id, canonical, page-name, page-title, description, keywords, domain, api-key, base-url, project-name, data, dry-run]
 invocations: [""]
 summary: "Update SEO page"
 pnode: [./README.md]

@@ -7,7 +7,7 @@ nothing below them. Each verb is one function returning one result type from
 Server routes: ``/api/v1/site/<d>/urls/`` (GET paginated, POST;
 a duplicate URL is 409 ``url_already_exists``) and ``.../urls/<name>/`` (GET, POST partial,
 DELETE). ``--name`` is the entry's server-derived ``name``. Body fields (``label``, ``url``,
-``params``) come in ``--data``.
+``params``) come from flags or ``--data``.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
@@ -22,7 +22,7 @@ from pathlib import Path
 from eninesites.errors import ApiError
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import project, request_body, required, rows
+from eninesites.lib.client.records import merged, project, required, rows
 from eninesites.lib.dryrun import PlannedRequest, writes
 
 from .lib.results import CreateUrl, DeleteUrl, GetUrl, ListUrl, UpdateUrl, UrlRow
@@ -52,6 +52,9 @@ def list_url(
 @writes
 def create_url(
     *,
+    url: str | None = None,
+    label: str | None = None,
+    params: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -59,12 +62,16 @@ def create_url(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> CreateUrl | PlannedRequest:
-    """Add an entry: ``POST .../urls/``; the ``--data`` file holds ``label``, ``url``."""
-    body = request_body(data)
+    """Add an entry: ``POST .../urls/`` from ``--url``, ``--label`` and ``--params``."""
+    body = merged(
+        data,
+        url=url,
+        label=label,
+        params=params,
+    )
     if not body.get("url"):
         raise ApiError(
-            "url create: the --data file must hold at least 'url', e.g. "
-            '{"label": "Docs", "url": "https://example.com/docs"}'
+            "url create: --url is required, e.g. --url https://example.com/docs"
         )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     result: CreateUrl = project(
@@ -93,6 +100,9 @@ def get_url(
 def update_url(
     *,
     name: str | None = None,
+    url: str | None = None,
+    label: str | None = None,
+    params: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -100,10 +110,17 @@ def update_url(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> UpdateUrl | PlannedRequest:
-    """Change the fields in ``--data``: ``POST .../urls/<name>/`` (partial)."""
-    body = request_body(data)
+    """Change the fields given: ``POST .../urls/<name>/`` (partial)."""
+    body = merged(
+        data,
+        url=url,
+        label=label,
+        params=params,
+    )
     if not body:
-        raise ApiError("url update: --data is required (the fields to change)")
+        raise ApiError(
+            "url update: nothing to update; pass --url, --label, --params or --data"
+        )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     path = client.site_path("urls", required(name, "--name", NAME))
     result: UpdateUrl = project(client.json("POST", path, body=body), UpdateUrl)

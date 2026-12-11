@@ -13,11 +13,9 @@ from eninesites.lib.renderer import text
 
 from ..results import (
     BuildSite,
-    CheckSite,
     ConfigureSite,
     CopySite,
     CreateSite,
-    DeleteSite,
     DumpSite,
     GetSite,
     ListSite,
@@ -25,7 +23,6 @@ from ..results import (
     ProposeSite,
     RandomizeSubdomainSite,
     RestoreSite,
-    ReviewSite,
     SelectSite,
 )
 
@@ -67,21 +64,6 @@ def print_configure(result: ConfigureSite) -> None:
     """``site configure`` as text: the sections the server updated."""
     updated = ", ".join(result["updated"]) or "nothing"
     text.line(f"Updated {result['domain']}: {updated}")
-
-
-def print_delete(result: DeleteSite) -> None:
-    """``site delete`` never returns (no REST endpoint); kept for the form."""
-    text.record(result)
-
-
-def print_check(result: CheckSite) -> None:
-    """``site check`` never returns (no REST endpoint); kept for the form."""
-    text.record(result)
-
-
-def print_review(result: ReviewSite) -> None:
-    """``site review`` never returns (no REST endpoint); kept for the form."""
-    text.record(result)
 
 
 def print_select(result: SelectSite) -> None:

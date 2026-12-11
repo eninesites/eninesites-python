@@ -25,8 +25,8 @@ from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
 from eninesites.lib.client.records import (
     integer,
+    merged,
     project,
-    request_body,
     required,
     rows,
 )
@@ -110,6 +110,8 @@ def update_url(
     *,
     slug: str | None = None,
     id_: str | None = None,
+    name: str | None = None,
+    order: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -117,13 +119,19 @@ def update_url(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> UpdateUrl | PlannedRequest:
-    """Reorder or re-point a row with the ``--data`` fields: ``PATCH .../urls/<id>/``.
+    """Reorder or re-point a row: ``PATCH .../urls/<id>/``.
 
-    ``--data`` holds ``order`` and/or ``external_url`` (another saved URL's name or id).
+    ``--order`` and/or ``--name`` (another saved URL's name or id, sent as ``external_url``).
     """
-    body = request_body(data)
+    body = merged(
+        data,
+        external_url=name,
+        order=integer(order, "--order"),
+    )
     if not body:
-        raise ApiError("artifact url update: --data is required (the fields to change)")
+        raise ApiError(
+            "artifact url update: nothing to update; pass --name, --order or --data"
+        )
     entry = required(id_, "--id", ENTRY)
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     path = client.site_path("artifacts", required(slug, "--slug", SLUG), "urls", entry)

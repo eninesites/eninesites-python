@@ -53,6 +53,9 @@ def _cmd_get(args: argparse.Namespace) -> int:
 
 def _cmd_replace(args: argparse.Namespace) -> int:
     result = api.replace_cookie(
+        cookie_name=args.cookie_name,
+        cookie_value=args.cookie_value,
+        target=args.target,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -106,6 +109,12 @@ def parser() -> argparse.ArgumentParser:
     p_get.set_defaults(func=_cmd_get)
 
     p_replace = sub.add_parser("replace")
+    p_replace.add_argument("--cookie-name", help="Cookie to look for")
+    p_replace.add_argument("--cookie-value", help="Value the cookie must have, exactly")
+    p_replace.add_argument(
+        "--target",
+        help="Where to send visitors: an https address on a subdomain of your site's domain",
+    )
     p_replace.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )

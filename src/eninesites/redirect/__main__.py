@@ -53,6 +53,8 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 def _cmd_create(args: argparse.Namespace) -> int:
     result = api.create_redirect(
+        site_path=args.site_path,
+        target=args.target,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -77,6 +79,8 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_redirect(
         id_=args.id_,
+        site_path=args.site_path,
+        target=args.target,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -134,6 +138,13 @@ def parser() -> argparse.ArgumentParser:
 
     p_create = sub.add_parser("create")
     p_create.add_argument(
+        "--site-path", help="Path on your site, e.g. academy or services/web"
+    )
+    p_create.add_argument(
+        "--target",
+        help="Where to send visitors: an https address on a subdomain of your site's domain",
+    )
+    p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
     p_create.add_argument("--api-key", help="Your API key (overrides the stored one)")
@@ -175,6 +186,13 @@ def parser() -> argparse.ArgumentParser:
         metavar="ID",
         required=True,
         help="Entry id, from the matching list command",
+    )
+    p_update.add_argument(
+        "--site-path", help="Path on your site, e.g. academy or services/web"
+    )
+    p_update.add_argument(
+        "--target",
+        help="Where to send visitors: an https address on a subdomain of your site's domain",
     )
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

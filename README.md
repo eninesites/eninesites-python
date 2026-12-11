@@ -211,9 +211,9 @@ and `media/original/`), a `create.sh` that builds the site from nothing with thi
 | `redirect` | create, delete, get, list, update |
 | `redirect.cookie` | delete, get, replace |
 | `seo` | create, delete, get, list, update |
-| `site` | build, check, configure, copy, create, delete, dump, list, load, propose, randomize-subdomain, restore, review, select |
+| `site` | build, configure, copy, create, dump, get, list, load, propose, randomize-subdomain, restore, select |
 | `tag` | create, delete, get, list, update |
-| `theme` | check, create, delete, list, review |
+| `theme` | list |
 | `theme.custom` | delete, export, import |
 | `url` | create, delete, get, list, update |
 | `urlmap` | create, delete, get, list, update |
@@ -221,10 +221,8 @@ and `media/original/`), a `create.sh` that builds the site from nothing with thi
 
 ## Not available over the API
 
-These commands are declared but the eninesites REST API has no endpoint for them; each exits
-2 with a message naming where the operation lives instead: `site delete`, `site check`,
-`site review` and `theme create|delete|check|review` (server-only, for an administrator), and
-`site propose` and `site build` (chat tools).
+`site propose` and `site build` are declared but the eninesites REST API has no endpoint for
+them: they are chat tools. Each exits 2 with a message saying so.
 
 ## Documentation
 

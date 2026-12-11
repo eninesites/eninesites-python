@@ -6,7 +6,7 @@ type: string
 required: false
 defined: false
 position: []
-summary: "Describe the site you want (chat only)"
+summary: "Short description of the content or SEO page; for site propose, the site you want"
 pnode: [README.md]
 bearing: contract
 ---

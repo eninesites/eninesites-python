@@ -110,7 +110,7 @@ def test_attach_passes_the_servers_refusal_of_a_duplicate_through(
 def test_update_sends_the_data_as_a_patch_and_needs_some(server: FakeServer) -> None:
     api.update_url(slug="services", id_="5", data=Path("order.json"))
     assert (server.last.method, server.last.json()) == ("PATCH", {"order": 2})
-    with pytest.raises(ApiError, match="--data is required"):
+    with pytest.raises(ApiError, match="nothing to update"):
         api.update_url(slug="services", id_="5")
 
 

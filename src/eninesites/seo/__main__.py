@@ -45,6 +45,11 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 def _cmd_create(args: argparse.Namespace) -> int:
     result = api.create_seo(
+        canonical=args.canonical,
+        page_name=args.page_name,
+        page_title=args.page_title,
+        description=args.description,
+        keywords=args.keywords,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -69,6 +74,11 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_seo(
         id_=args.id_,
+        canonical=args.canonical,
+        page_name=args.page_name,
+        page_title=args.page_title,
+        description=args.description,
+        keywords=args.keywords,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -102,7 +112,7 @@ def subcommands() -> list[tuple[str, str]]:
     ]
 
 
-def parser() -> argparse.ArgumentParser:
+def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     """Build the parser without parsing: the audit and --help both read this."""
     p = NounParser(
         prog="python -m eninesites.seo",
@@ -125,6 +135,16 @@ def parser() -> argparse.ArgumentParser:
     p_list.set_defaults(func=_cmd_list)
 
     p_create = sub.add_parser("create")
+    p_create.add_argument(
+        "--canonical", help="The page's path on your site, e.g. /artifact/about/"
+    )
+    p_create.add_argument("--page-name", help="Name for the SEO page")
+    p_create.add_argument("--page-title", help="Title the page shows in search results")
+    p_create.add_argument(
+        "--description",
+        help="Short description of the content or SEO page; for site propose, the site you want",
+    )
+    p_create.add_argument("--keywords", help="Keywords for the page")
     p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
@@ -168,6 +188,16 @@ def parser() -> argparse.ArgumentParser:
         required=True,
         help="Entry id, from the matching list command",
     )
+    p_update.add_argument(
+        "--canonical", help="The page's path on your site, e.g. /artifact/about/"
+    )
+    p_update.add_argument("--page-name", help="Name for the SEO page")
+    p_update.add_argument("--page-title", help="Title the page shows in search results")
+    p_update.add_argument(
+        "--description",
+        help="Short description of the content or SEO page; for site propose, the site you want",
+    )
+    p_update.add_argument("--keywords", help="Keywords for the page")
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )

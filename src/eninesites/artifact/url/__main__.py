@@ -78,6 +78,8 @@ def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_url(
         slug=args.slug,
         id_=args.id_,
+        name=args.name,
+        order=args.order,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -158,9 +160,7 @@ def parser() -> argparse.ArgumentParser:
     p_attach.add_argument(
         "--name", required=True, help="Name of the site, theme, artifact, tag or URL"
     )
-    p_attach.add_argument(
-        "--order", help="Position among the artifact's URLs or images, 0 or more"
-    )
+    p_attach.add_argument("--order", help="Position among its siblings, 0 or more")
     p_attach.add_argument(
         "--dry-run",
         action="store_true",
@@ -204,6 +204,10 @@ def parser() -> argparse.ArgumentParser:
         required=True,
         help="Entry id, from the matching list command",
     )
+    p_update.add_argument(
+        "--name", help="Name of the site, theme, artifact, tag or URL"
+    )
+    p_update.add_argument("--order", help="Position among its siblings, 0 or more")
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )

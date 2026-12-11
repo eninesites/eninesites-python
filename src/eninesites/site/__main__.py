@@ -42,6 +42,7 @@ def _print_commands() -> None:
 def _cmd_create(args: argparse.Namespace) -> int:
     result = api.create_site(
         name=args.name,
+        subdomain=args.subdomain,
         domain=args.domain,
         email=args.email,
         phone=args.phone,
@@ -135,27 +136,6 @@ def _cmd_configure(args: argparse.Namespace) -> int:
     return json_renderer.show(args, result, plaintext.print_configure)
 
 
-def _cmd_delete(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.delete_site(domain=args.domain, dry_run=args.dry_run)
-    return json_renderer.show(args, result, plaintext.print_delete)
-
-
-def _cmd_check(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.check_site(domain=args.domain)
-    return json_renderer.show(args, result, plaintext.print_check)
-
-
-def _cmd_review(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.review_site(domain=args.domain)
-    return json_renderer.show(args, result, plaintext.print_review)
-
-
 def _cmd_select(args: argparse.Namespace) -> int:
     result = api.select_site(
         domain=args.domain,
@@ -218,18 +198,6 @@ def subcommands() -> list[tuple[str, str]]:
                 " custom CSS"
             ),
         ),
-        (
-            "delete",
-            "Not available over the REST API: it runs only on the server, for an administrator",
-        ),
-        (
-            "check",
-            "Not available over the REST API: it runs only on the server, for an administrator",
-        ),
-        (
-            "review",
-            "Not available over the REST API: it runs only on the server, for an administrator",
-        ),
         ("select", "Set a default site, so you can leave out --domain"),
         ("randomize-subdomain", "Randomize the site's subdomain"),
         (
@@ -264,6 +232,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     p_create.add_argument(
         "--name", help="Name of the site, theme, artifact, tag or URL"
     )
+    p_create.add_argument("--subdomain", help="Subdomain for the new site")
     p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
@@ -409,24 +378,6 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     p_configure.add_argument("--path", type=Path, help="File to upload")
     p_configure.set_defaults(func=_cmd_configure)
 
-    p_delete = sub.add_parser("delete")
-    p_delete.add_argument(
-        "--domain", help="Your site's domain (overrides the one set by site select)"
-    )
-    p_delete.set_defaults(func=_cmd_delete)
-
-    p_check = sub.add_parser("check")
-    p_check.add_argument(
-        "--domain", help="Your site's domain (overrides the one set by site select)"
-    )
-    p_check.set_defaults(func=_cmd_check)
-
-    p_review = sub.add_parser("review")
-    p_review.add_argument(
-        "--domain", help="Your site's domain (overrides the one set by site select)"
-    )
-    p_review.set_defaults(func=_cmd_review)
-
     p_select = sub.add_parser("select")
     p_select.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
@@ -457,7 +408,8 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
 
     p_propose = sub.add_parser("propose")
     p_propose.add_argument(
-        "--description", help="Describe the site you want (chat only)"
+        "--description",
+        help="Short description of the content or SEO page; for site propose, the site you want",
     )
     p_propose.add_argument(
         "--name-hint", help="Suggested name for the site (chat only)"

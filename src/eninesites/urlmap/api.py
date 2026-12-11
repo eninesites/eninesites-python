@@ -6,8 +6,8 @@ nothing below them. Each verb is one function returning one result type from
 
 Server routes: ``/api/v1/site/<d>/urlmaps/`` (GET paginated,
 POST) and ``.../urlmaps/<id>/`` (GET, PATCH, DELETE). Body fields (``path``,
-``projection``: detail, catalog or landing, ``artifact``: a name, ``is_canonical``) come in
-``--data``.
+``projection``: detail, catalog or landing, ``artifact``: a name, ``is_canonical``) come
+from flags or ``--data``.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
@@ -22,7 +22,7 @@ from pathlib import Path
 from eninesites.errors import ApiError
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import project, request_body, required, rows
+from eninesites.lib.client.records import boolean, merged, project, required, rows
 from eninesites.lib.dryrun import PlannedRequest, writes
 
 from .lib.results import (
@@ -35,6 +35,16 @@ from .lib.results import (
 )
 
 ID = "the URL map's id, from `urlmap list`"
+
+
+# The flag that sets each field create cannot do without, for its refusal.
+FLAG = {"path": "--site-path", "projection": "--projection", "artifact": "--slug"}
+
+
+def _canonical(redirect: str | None) -> bool | None:
+    """``is_canonical`` from ``--redirect``: a redirect is the address that is not canonical."""
+    chosen = boolean(redirect, "--redirect")
+    return None if chosen is None else not chosen
 
 
 def list_urlmap(
@@ -53,6 +63,10 @@ def list_urlmap(
 @writes
 def create_urlmap(
     *,
+    site_path: str | None = None,
+    slug: str | None = None,
+    projection: str | None = None,
+    redirect: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -62,14 +76,21 @@ def create_urlmap(
 ) -> CreateUrlmap | PlannedRequest:
     """Map a path: ``POST .../urlmaps/``.
 
-    The ``--data`` file holds ``path``, ``projection`` and ``artifact``.
+    ``--site-path``, ``--projection`` and ``--slug`` (the artifact) are required; the
+    ``--data`` file may hold them as ``path``, ``projection`` and ``artifact``.
     """
-    body = request_body(data)
+    body = merged(
+        data,
+        path=site_path,
+        artifact=slug,
+        projection=projection,
+        is_canonical=_canonical(redirect),
+    )
     missing = [k for k in ("path", "projection", "artifact") if not body.get(k)]
     if missing:
         raise ApiError(
-            f"urlmap create: the --data file lacks {', '.join(missing)}; it holds e.g. "
-            '{"path": "legal/terms", "projection": "detail", "artifact": "terms"}'
+            f"urlmap create: missing {', '.join(FLAG[k] for k in missing)}, e.g. "
+            "--site-path legal/terms --projection detail --slug terms"
         )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     payload = client.json("POST", client.site_path("urlmaps"), body=body)
@@ -98,6 +119,10 @@ def get_urlmap(
 def update_urlmap(
     *,
     id_: str | None = None,
+    site_path: str | None = None,
+    slug: str | None = None,
+    projection: str | None = None,
+    redirect: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -105,11 +130,17 @@ def update_urlmap(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> UpdateUrlmap | PlannedRequest:
-    """Change the fields in ``--data``: ``PATCH .../urlmaps/<id>/``."""
+    """Change the fields given: ``PATCH .../urlmaps/<id>/``."""
     entry = required(id_, "--id", ID)
-    body = request_body(data)
+    body = merged(
+        data,
+        path=site_path,
+        artifact=slug,
+        projection=projection,
+        is_canonical=_canonical(redirect),
+    )
     if not body:
-        raise ApiError("urlmap update: --data is required (the fields to change)")
+        raise ApiError("urlmap update: nothing to update; pass a field flag or --data")
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     payload = client.json("PATCH", client.site_path("urlmaps", entry), body=body)
     result: UpdateUrlmap = project(payload, UpdateUrlmap)

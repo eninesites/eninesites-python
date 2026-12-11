@@ -7,9 +7,10 @@ nothing below them. Each verb is one function returning one result type from
 Server routes: ``/api/v1/site/<d>/redirects/`` (GET
 paginated, POST) and ``.../redirects/<id>/`` (GET, PATCH, DELETE). A path redirect answers a
 request to a path the site has no page for, or to anything under it, with a 302 to
-``target`` plus the rest of the path. Body fields (``path``, ``target``) come in ``--data``,
-and the server holds every rule on them: a blank ``path`` covers every path the site has no
-page for, and ``target`` is an https address on a subdomain of one of the site's domains.
+``target`` plus the rest of the path. Body fields (``path`` from ``--site-path``,
+``target``) come from flags or ``--data``, and the server holds every rule on them: a blank
+``path`` covers every path the site has no page for, and ``target`` is an https address on
+a subdomain of one of the site's domains.
 A field the server refuses comes back as its 400, naming the field.
 """
 
@@ -25,7 +26,7 @@ from pathlib import Path
 from eninesites.errors import ApiError
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import project, request_body, required, rows
+from eninesites.lib.client.records import merged, project, required, rows
 from eninesites.lib.dryrun import PlannedRequest, writes
 
 from .lib.results import (
@@ -56,6 +57,8 @@ def list_redirect(
 @writes
 def create_redirect(
     *,
+    site_path: str | None = None,
+    target: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -65,11 +68,15 @@ def create_redirect(
 ) -> CreateRedirect | PlannedRequest:
     """Redirect a path: ``POST .../redirects/``.
 
-    The ``--data`` file holds ``path`` and ``target``, e.g.
+    ``--site-path`` and ``--target`` (or the ``--data`` file) give ``path`` and ``target``, e.g.
     ``{"path": "academy", "target": "https://academy.example.com"}``. A blank ``path``
     covers every path the site has no page for.
     """
-    body = request_body(data)
+    body = merged(
+        data,
+        path=site_path,
+        target=target,
+    )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     payload = client.json("POST", client.site_path("redirects"), body=body)
     result: CreateRedirect = project(payload, CreateRedirect)
@@ -97,6 +104,8 @@ def get_redirect(
 def update_redirect(
     *,
     id_: str | None = None,
+    site_path: str | None = None,
+    target: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -104,11 +113,17 @@ def update_redirect(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> UpdateRedirect | PlannedRequest:
-    """Change the fields in ``--data`` (``path``, ``target``): ``PATCH .../redirects/<id>/``."""
+    """Change the fields given (``path``, ``target``): ``PATCH .../redirects/<id>/``."""
     entry = required(id_, "--id", ID)
-    body = request_body(data)
+    body = merged(
+        data,
+        path=site_path,
+        target=target,
+    )
     if not body:
-        raise ApiError("redirect update: --data is required (the fields to change)")
+        raise ApiError(
+            "redirect update: nothing to update; pass --site-path, --target or --data"
+        )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     payload = client.json("PATCH", client.site_path("redirects", entry), body=body)
     result: UpdateRedirect = project(payload, UpdateRedirect)

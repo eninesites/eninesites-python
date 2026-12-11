@@ -75,18 +75,6 @@ class ConfigureSite(TypedDict):
     updated: list[str]
 
 
-class DeleteSite(TypedDict):
-    """What ``site delete`` would return. It has no REST endpoint, so it never returns."""
-
-
-class CheckSite(TypedDict):
-    """What ``site check`` would return. It has no REST endpoint, so it never returns."""
-
-
-class ReviewSite(TypedDict):
-    """What ``site review`` would return. It has no REST endpoint, so it never returns."""
-
-
 class SelectSite(TypedDict):
     """What ``site select`` returns: the site now used when ``--domain`` is not given."""
 

@@ -6,7 +6,7 @@ type: string
 required: true
 defined: false
 position: []
-summary: "Image to add, by its id from media list"
+summary: "Image, by its id from media list"
 pnode: [README.md]
 bearing: contract
 ---

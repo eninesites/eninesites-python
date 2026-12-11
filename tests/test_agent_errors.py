@@ -134,12 +134,10 @@ def test_an_input_refusal_is_code_refused(server: FakeServer, run_cli: Run) -> N
 
 
 def test_a_verb_with_no_endpoint_is_code_not_available(run_cli: Run) -> None:
-    exit_code, _, err = run_cli(
-        site.main, ["delete", "--domain", "example.com", "--json"]
-    )
+    exit_code, _, err = run_cli(site.main, ["propose", "--json"])
     record = refusal_of(err)
     assert (exit_code, record["code"]) == (2, "not_available")
-    assert "only on the server" in record["detail"]
+    assert "chat tool" in record["detail"]
 
 
 def test_text_mode_still_prints_the_sentence(server: FakeServer, run_cli: Run) -> None:

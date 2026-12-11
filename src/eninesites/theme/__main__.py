@@ -40,13 +40,6 @@ def _print_commands() -> None:
     print_commands(__package__ or "eninesites.theme", commands(), subcommands())
 
 
-def _cmd_create(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.create_theme(name=args.name, dry_run=args.dry_run)
-    return json_renderer.show(args, result, plaintext.print_create)
-
-
 def _cmd_list(args: argparse.Namespace) -> int:
     result = api.list_theme(
         domain=args.domain,
@@ -57,47 +50,10 @@ def _cmd_list(args: argparse.Namespace) -> int:
     return json_renderer.show(args, result, plaintext.print_list)
 
 
-def _cmd_delete(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.delete_theme(name=args.name, force=args.force, dry_run=args.dry_run)
-    return json_renderer.show(args, result, plaintext.print_delete)
-
-
-def _cmd_check(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.check_theme(name=args.name, apply=args.apply)
-    return json_renderer.show(args, result, plaintext.print_check)
-
-
-def _cmd_review(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.review_theme(name=args.name)
-    return json_renderer.show(args, result, plaintext.print_review)
-
-
 def subcommands() -> list[tuple[str, str]]:
     """One (verb, summary) per verb: the one home of each verb's help text."""
     return [
-        (
-            "create",
-            "Not available over the REST API: it runs only on the server, for an administrator",
-        ),
         ("list", "List themes selectable by this site"),
-        (
-            "delete",
-            "Not available over the REST API: it runs only on the server, for an administrator",
-        ),
-        (
-            "check",
-            "Not available over the REST API: it runs only on the server, for an administrator",
-        ),
-        (
-            "review",
-            "Not available over the REST API: it runs only on the server, for an administrator",
-        ),
     ]
 
 
@@ -109,12 +65,6 @@ def parser() -> argparse.ArgumentParser:
         nodes=commands(),
     )
     sub = p.verbs(subcommands(), dest="phase")
-
-    p_create = sub.add_parser("create")
-    p_create.add_argument(
-        "--name", help="Name of the site, theme, artifact, tag or URL"
-    )
-    p_create.set_defaults(func=_cmd_create)
 
     p_list = sub.add_parser("list")
     p_list.add_argument(
@@ -128,30 +78,6 @@ def parser() -> argparse.ArgumentParser:
         "--project-name", help="Config profile to use (default: default)"
     )
     p_list.set_defaults(func=_cmd_list)
-
-    p_delete = sub.add_parser("delete")
-    p_delete.add_argument(
-        "--name", help="Name of the site, theme, artifact, tag or URL"
-    )
-    p_delete.add_argument(
-        "--force",
-        action="store_true",
-        help="Delete even if a site uses the theme (server only)",
-    )
-    p_delete.set_defaults(func=_cmd_delete)
-
-    p_check = sub.add_parser("check")
-    p_check.add_argument("--name", help="Name of the site, theme, artifact, tag or URL")
-    p_check.add_argument(
-        "--apply", action="store_true", help="Fix what the check finds (server only)"
-    )
-    p_check.set_defaults(func=_cmd_check)
-
-    p_review = sub.add_parser("review")
-    p_review.add_argument(
-        "--name", help="Name of the site, theme, artifact, tag or URL"
-    )
-    p_review.set_defaults(func=_cmd_review)
 
     for verb_parser in sub.choices.values():
         json_renderer.add_flag(verb_parser)

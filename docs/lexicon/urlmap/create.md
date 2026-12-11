@@ -2,7 +2,7 @@
 name: create
 kind: verb
 domain: [eninesites]
-params: [domain, api-key, base-url, project-name, data, dry-run]
+params: [site-path, slug, projection, redirect, domain, api-key, base-url, project-name, data, dry-run]
 invocations: [""]
 summary: "Create a URL map"
 pnode: [./README.md]

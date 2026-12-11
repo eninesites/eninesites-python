@@ -6,7 +6,7 @@ type: string
 required: false
 defined: false
 position: []
-summary: "Position among the artifact's URLs or images, 0 or more"
+summary: "Position among its siblings, 0 or more"
 pnode: [README.md]
 bearing: contract
 ---

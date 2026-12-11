@@ -2,9 +2,9 @@
 name: update
 kind: verb
 domain: [eninesites]
-params: [slug, title, content, published, domain, api-key, base-url, project-name, data, dry-run]
+params: [slug, title, content, published, name, pnode, display-name, display-plural, short-title, tagline, description, icon, media, link, order, navbar, footer, featured, hide-from-homepage, own-page, html, domain, api-key, base-url, project-name, data, dry-run]
 invocations: [""]
-summary: "Update artifact fields (send 'parent'/'parent_pk' to move; empty parent makes it a root)"
+summary: "Update artifact fields (--pnode moves it; an empty --pnode makes it a root)"
 pnode: [./README.md]
 bearing: draft
 ---

@@ -4,14 +4,8 @@ Every surface (this noun's cli, an MCP tool, a REST route) calls these functions
 nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
-``theme list`` is ``GET /api/v1/site/<d>/themes/`` (a bare array). Creating, deleting,
-checking and reviewing themes run only on the server, for an administrator, so those verbs
-refuse.
+``theme list`` is ``GET /api/v1/site/<d>/themes/`` (a bare array).
 """
-
-# A verb's signature is its lexicon params, one keyword per flag, so the count is the
-# lexicon's to decide; pylint's argument cap does not apply to these functions.
-# pylint: disable=too-many-arguments
 
 from __future__ import annotations
 
@@ -19,28 +13,9 @@ from collections.abc import Callable
 
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import not_over_rest, rows
-from eninesites.lib.dryrun import PlannedRequest, writes
+from eninesites.lib.client.records import rows
 
-from .lib.results import (
-    CheckTheme,
-    CreateTheme,
-    DeleteTheme,
-    ListTheme,
-    ReviewTheme,
-    ThemeRow,
-)
-
-
-@writes
-def create_theme(
-    *, name: str | None = None, dry_run: bool = False
-) -> CreateTheme | PlannedRequest:
-    """Refuse: scaffolding a theme runs only on the server."""
-    del name, dry_run
-    raise not_over_rest(
-        "theme create", "it runs only on the server, for an administrator"
-    )
+from .lib.results import ListTheme, ThemeRow
 
 
 def list_theme(
@@ -60,44 +35,9 @@ def list_theme(
     }
 
 
-@writes
-def delete_theme(
-    *, name: str | None = None, force: bool = False, dry_run: bool = False
-) -> DeleteTheme | PlannedRequest:
-    """Refuse: deleting a theme runs only on the server."""
-    del name, force, dry_run
-    raise not_over_rest(
-        "theme delete", "it runs only on the server, for an administrator"
-    )
-
-
-def check_theme(*, name: str | None = None, apply: bool = False) -> CheckTheme:
-    """Refuse: linting a theme runs only on the server."""
-    del name, apply
-    raise not_over_rest(
-        "theme check", "it runs only on the server, for an administrator"
-    )
-
-
-def review_theme(*, name: str | None = None) -> ReviewTheme:
-    """Refuse: a theme overview runs only on the server."""
-    del name
-    raise not_over_rest(
-        "theme review", "it runs only on the server, for an administrator"
-    )
-
-
-# The verbs the eninesites REST API has no endpoint for: each raises `ApiError` saying
-# where the operation lives instead. Read mechanically by the tests, one home.
-NOT_OVER_REST: frozenset[str] = frozenset({"create", "delete", "check", "review"})
-
 # CLI spelling -> the function it binds. A verb spelled like a keyword or a builtin
 # (`import`, `list`) is a key here rather than a function name; the lexicon reads this
 # literal to find each verb.
 VERBS: dict[str, Callable[..., object]] = {
-    "create": create_theme,
     "list": list_theme,
-    "delete": delete_theme,
-    "check": check_theme,
-    "review": review_theme,
 }

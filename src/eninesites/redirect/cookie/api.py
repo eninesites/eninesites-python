@@ -24,7 +24,7 @@ from pathlib import Path
 
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import project, request_body
+from eninesites.lib.client.records import merged, project
 from eninesites.lib.dryrun import PlannedRequest, writes
 
 from .lib.results import DeleteCookie, GetCookie, ReplaceCookie
@@ -48,6 +48,9 @@ def get_cookie(
 @writes
 def replace_cookie(
     *,
+    cookie_name: str | None = None,
+    cookie_value: str | None = None,
+    target: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -57,11 +60,17 @@ def replace_cookie(
 ) -> ReplaceCookie | PlannedRequest:
     """Set the homepage cookie redirect, replacing any: ``PUT .../cookie-redirect/``.
 
-    The ``--data`` file holds all three fields, e.g. ``{"cookie_name": "lang",
+    ``--cookie-name``, ``--cookie-value`` and ``--target`` (or the ``--data`` file) give all
+    three fields, e.g. ``{"cookie_name": "lang",
     "cookie_value": "hi", "target": "https://hi.example.com"}``. The server's 400 names a
     missing or refused field.
     """
-    body = request_body(data)
+    body = merged(
+        data,
+        cookie_name=cookie_name,
+        cookie_value=cookie_value,
+        target=target,
+    )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     payload = client.json("PUT", client.site_path(ROUTE), body=body)
     result: ReplaceCookie = project(payload, ReplaceCookie)

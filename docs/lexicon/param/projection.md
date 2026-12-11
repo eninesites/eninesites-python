@@ -1,14 +1,14 @@
 ---
-name: force
+name: projection
 kind: param
 domain: [eninesites]
-type: boolean
+type: enum
 required: false
 defined: false
 position: []
-summary: "Delete even if a site uses the theme (server only)"
+summary: "Which page the address shows: detail, catalog or landing"
 pnode: [README.md]
 bearing: contract
 ---
 
-# force
+# projection

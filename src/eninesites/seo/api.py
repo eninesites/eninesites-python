@@ -7,7 +7,7 @@ nothing below them. Each verb is one function returning one result type from
 Server routes: ``/api/v1/site/<d>/seo/pages/`` (GET paginated,
 POST; a duplicate ``canonical`` is 409 ``seo_page_already_exists``) and ``.../seo/pages/<id>/``
 (GET, POST partial, DELETE). Body fields (``canonical``, ``page_name``, ``page_title``,
-``description``, ``keywords``) come in ``--data``.
+``description``, ``keywords``) come from flags or ``--data``.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
@@ -22,7 +22,7 @@ from pathlib import Path
 from eninesites.errors import ApiError
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import project, request_body, required, rows
+from eninesites.lib.client.records import merged, project, required, rows
 from eninesites.lib.dryrun import PlannedRequest, writes
 
 from .lib.results import (
@@ -53,6 +53,11 @@ def list_seo(
 @writes
 def create_seo(
     *,
+    canonical: str | None = None,
+    page_name: str | None = None,
+    page_title: str | None = None,
+    description: str | None = None,
+    keywords: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -62,14 +67,20 @@ def create_seo(
 ) -> CreateSeo | PlannedRequest:
     """Create an SEO page: ``POST .../seo/pages/``.
 
-    The ``--data`` file holds ``canonical`` and any of ``page_name``, ``page_title``,
-    ``description``, ``keywords``.
+    ``--canonical`` is required; ``--page-name``, ``--page-title``, ``--description`` and
+    ``--keywords`` are optional. The ``--data`` file may hold any of them.
     """
-    body = request_body(data)
+    body = merged(
+        data,
+        canonical=canonical,
+        page_name=page_name,
+        page_title=page_title,
+        description=description,
+        keywords=keywords,
+    )
     if not body.get("canonical"):
         raise ApiError(
-            "seo create: the --data file lacks canonical; it holds e.g. "
-            '{"canonical": "https://example.com/about/", "page_title": "About us"}'
+            "seo create: --canonical is required, the page's path, e.g. /artifact/about/"
         )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     payload = client.json("POST", client.site_path("seo", "pages"), body=body)
@@ -98,6 +109,11 @@ def get_seo(
 def update_seo(
     *,
     id_: str | None = None,
+    canonical: str | None = None,
+    page_name: str | None = None,
+    page_title: str | None = None,
+    description: str | None = None,
+    keywords: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -105,11 +121,18 @@ def update_seo(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> UpdateSeo | PlannedRequest:
-    """Change the fields in ``--data``: ``POST .../seo/pages/<id>/`` (partial)."""
+    """Change the fields given: ``POST .../seo/pages/<id>/`` (partial)."""
     entry = required(id_, "--id", ID)
-    body = request_body(data)
+    body = merged(
+        data,
+        canonical=canonical,
+        page_name=page_name,
+        page_title=page_title,
+        description=description,
+        keywords=keywords,
+    )
     if not body:
-        raise ApiError("seo update: --data is required (the fields to change)")
+        raise ApiError("seo update: nothing to update; pass a field flag or --data")
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     payload = client.json("POST", client.site_path("seo", "pages", entry), body=body)
     result: UpdateSeo = project(payload, UpdateSeo)

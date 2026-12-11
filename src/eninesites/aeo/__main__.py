@@ -66,7 +66,8 @@ def parser() -> argparse.ArgumentParser:
 
     p_inspect = sub.add_parser("inspect")
     p_inspect.add_argument(
-        "--url", help="A full URL: the page to inspect, or the saved URL to find"
+        "--url",
+        help="A full URL: the page to inspect, the address to save, or the saved one to find",
     )
     p_inspect.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

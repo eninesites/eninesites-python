@@ -11,36 +11,12 @@ import sys
 
 from eninesites.lib.renderer import text
 
-from ..results import CheckTheme, CreateTheme, DeleteTheme, ListTheme, ReviewTheme
-
-
-def print_create(result: CreateTheme) -> None:
-    """``theme create`` as text, one ``key: value`` line per field."""
-    for key, value in result.items():
-        print(f"{key}: {value}")
+from ..results import ListTheme
 
 
 def print_list(result: ListTheme) -> None:
     """``theme list`` as text: one row per selectable theme."""
     text.table(result["results"], ["name", "label", "is_canon", "is_public"])
-
-
-def print_delete(result: DeleteTheme) -> None:
-    """``theme delete`` as text, one ``key: value`` line per field."""
-    for key, value in result.items():
-        print(f"{key}: {value}")
-
-
-def print_check(result: CheckTheme) -> None:
-    """``theme check`` as text, one ``key: value`` line per field."""
-    for key, value in result.items():
-        print(f"{key}: {value}")
-
-
-def print_review(result: ReviewTheme) -> None:
-    """``theme review`` as text, one ``key: value`` line per field."""
-    for key, value in result.items():
-        print(f"{key}: {value}")
 
 
 def error(message: str) -> None:

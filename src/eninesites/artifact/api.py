@@ -10,8 +10,9 @@ Server routes: ``/api/v1/site/<d>/artifacts/`` and
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
-# lexicon's to decide; pylint's argument cap does not apply to these functions.
-# pylint: disable=too-many-arguments
+# lexicon's to decide; pylint's argument and local-variable caps (each flag is a local) do
+# not apply to these functions.
+# pylint: disable=too-many-arguments,too-many-locals
 
 from __future__ import annotations
 
@@ -21,7 +22,14 @@ from pathlib import Path
 from eninesites.errors import ApiError
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import boolean, merged, project, required, rows
+from eninesites.lib.client.records import (
+    boolean,
+    integer,
+    merged,
+    project,
+    required,
+    rows,
+)
 from eninesites.lib.dryrun import PlannedRequest, writes
 
 from .lib.results import (
@@ -74,6 +82,21 @@ def create_artifact(
     pnode: str | None = None,
     content: str | None = None,
     published: str | None = None,
+    display_name: str | None = None,
+    display_plural: str | None = None,
+    short_title: str | None = None,
+    tagline: str | None = None,
+    description: str | None = None,
+    icon: str | None = None,
+    media: str | None = None,
+    link: str | None = None,
+    order: str | None = None,
+    navbar: str | None = None,
+    footer: str | None = None,
+    featured: str | None = None,
+    hide_from_homepage: str | None = None,
+    own_page: str | None = None,
+    html: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -83,8 +106,8 @@ def create_artifact(
 ) -> CreateArtifact | PlannedRequest:
     """Create an artifact, under ``--pnode`` (a parent's name or slug) when given.
 
-    ``POST .../artifacts/``. ``--data`` carries any other writable field (``display_name``,
-    ``description``, ``navbar``, ...); the named flags override it.
+    ``POST .../artifacts/``. ``--data`` carries any writable field without a flag
+    (``parent_pk``); the named flags override it.
     """
     body = merged(
         data,
@@ -93,6 +116,21 @@ def create_artifact(
         parent=pnode,
         content=content,
         is_published=boolean(published, "--published"),
+        display_name=display_name,
+        display_plural=display_plural,
+        short_title=short_title,
+        tagline=tagline,
+        description=description,
+        icon=icon,
+        media=integer(media, "--media"),
+        link=integer(link, "--link"),
+        order=integer(order, "--order"),
+        navbar=boolean(navbar, "--navbar"),
+        footer=boolean(footer, "--footer"),
+        is_featured=boolean(featured, "--featured"),
+        is_meta=boolean(hide_from_homepage, "--hide-from-homepage"),
+        is_routable=boolean(own_page, "--own-page"),
+        html_content=html,
     )
     if not body.get("name"):
         raise ApiError("artifact create: --name is required")
@@ -110,6 +148,23 @@ def update_artifact(
     title: str | None = None,
     content: str | None = None,
     published: str | None = None,
+    name: str | None = None,
+    pnode: str | None = None,
+    display_name: str | None = None,
+    display_plural: str | None = None,
+    short_title: str | None = None,
+    tagline: str | None = None,
+    description: str | None = None,
+    icon: str | None = None,
+    media: str | None = None,
+    link: str | None = None,
+    order: str | None = None,
+    navbar: str | None = None,
+    footer: str | None = None,
+    featured: str | None = None,
+    hide_from_homepage: str | None = None,
+    own_page: str | None = None,
+    html: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -123,6 +178,23 @@ def update_artifact(
         title=title,
         content=content,
         is_published=boolean(published, "--published"),
+        name=name,
+        parent=pnode,
+        display_name=display_name,
+        display_plural=display_plural,
+        short_title=short_title,
+        tagline=tagline,
+        description=description,
+        icon=icon,
+        media=integer(media, "--media"),
+        link=integer(link, "--link"),
+        order=integer(order, "--order"),
+        navbar=boolean(navbar, "--navbar"),
+        footer=boolean(footer, "--footer"),
+        is_featured=boolean(featured, "--featured"),
+        is_meta=boolean(hide_from_homepage, "--hide-from-homepage"),
+        is_routable=boolean(own_page, "--own-page"),
+        html_content=html,
     )
     if not body:
         raise ApiError(

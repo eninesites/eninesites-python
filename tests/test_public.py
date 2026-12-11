@@ -31,3 +31,31 @@ def test_no_module_names_the_servers_source(source: Path) -> None:
         if SERVER_SOURCE.search(line)
     ]
     assert not found, "the repo is public; name the API, not the server's code"
+
+
+ROOT = SRC.parents[1]
+#: Wording that offers the server operator's own commands (deleting a site, scaffolding
+#: or linting a theme) to the people who use this CLI.
+ADMIN_ONLY = re.compile(
+    r"for an administrator|\(server only\)|server-only|superuser", re.I
+)
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        *sorted(SRC.rglob("*.py")),
+        ROOT / "README.md",
+        *sorted((ROOT / "docs").rglob("*.md")),
+    ],
+    ids=lambda p: str(p.relative_to(ROOT)),
+)
+def test_no_file_offers_the_servers_admin_commands(doc: Path) -> None:
+    found = [
+        f"{doc.name}:{n}: {line.strip()}"
+        for n, line in enumerate(doc.read_text().splitlines(), 1)
+        if ADMIN_ONLY.search(line)
+    ]
+    assert (
+        not found
+    ), "the CLI is for site owners; it does not list the server's admin commands"

@@ -53,6 +53,8 @@ def _cmd_list(args: argparse.Namespace) -> int:
 def _cmd_create(args: argparse.Namespace) -> int:
     result = api.create_map(
         slug=args.slug,
+        artifact_id=args.artifact_id,
+        order=args.order,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -79,6 +81,8 @@ def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_map(
         slug=args.slug,
         id_=args.id_,
+        artifact_id=args.artifact_id,
+        order=args.order,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -163,6 +167,11 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         help="Artifact name or slug; for media and tags, their slug",
     )
     p_create.add_argument(
+        "--artifact-id",
+        help="The artifact to link to, by its id from artifact map candidates",
+    )
+    p_create.add_argument("--order", help="Position among its siblings, 0 or more")
+    p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
     p_create.add_argument("--api-key", help="Your API key (overrides the stored one)")
@@ -215,6 +224,11 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         required=True,
         help="Entry id, from the matching list command",
     )
+    p_update.add_argument(
+        "--artifact-id",
+        help="The artifact to link to, by its id from artifact map candidates",
+    )
+    p_update.add_argument("--order", help="Position among its siblings, 0 or more")
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )

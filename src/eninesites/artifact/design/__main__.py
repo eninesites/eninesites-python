@@ -55,6 +55,11 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_design(
         slug=args.slug,
+        icon_template=args.icon_template,
+        card_template=args.card_template,
+        list_template=args.list_template,
+        section_view=args.section_view,
+        catalog_view=args.catalog_view,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -105,6 +110,25 @@ def parser() -> argparse.ArgumentParser:
         "--slug",
         required=True,
         help="Artifact name or slug; for media and tags, their slug",
+    )
+    p_update.add_argument(
+        "--icon-template", help="Template for the content's compact view"
+    )
+    p_update.add_argument(
+        "--card-template", help="Template for the content's card view"
+    )
+    p_update.add_argument(
+        "--list-template", help="Template for the content's list view"
+    )
+    p_update.add_argument(
+        "--section-view",
+        choices=["icon", "card", "list"],
+        help="How the homepage shows the content: icon, card or list",
+    )
+    p_update.add_argument(
+        "--catalog-view",
+        choices=["icon", "card", "list"],
+        help="How the listing page shows the content: icon, card or list",
     )
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

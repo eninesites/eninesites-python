@@ -75,6 +75,7 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_media(
         slug=args.slug,
+        filename=args.filename,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -170,6 +171,7 @@ def parser() -> argparse.ArgumentParser:
         required=True,
         help="Artifact name or slug; for media and tags, their slug",
     )
+    p_update.add_argument("--filename", help="New file name for the media item")
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )

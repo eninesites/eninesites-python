@@ -22,8 +22,9 @@ from eninesites.errors import ApiError
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
 from eninesites.lib.client.records import (
+    integer,
+    merged,
     project,
-    request_body,
     required,
     rows,
 )
@@ -66,6 +67,8 @@ def list_map(
 def create_map(
     *,
     slug: str | None = None,
+    artifact_id: str | None = None,
+    order: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -73,11 +76,15 @@ def create_map(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> CreateMap | PlannedRequest:
-    """Map the artifact to another: ``POST .../maps/``; the ``--data`` file holds ``artifact_b``."""
-    body = request_body(data)
+    """Map the artifact to another: ``POST .../maps/``; ``--artifact-id`` names the target."""
+    body = merged(
+        data,
+        artifact_b=integer(artifact_id, "--artifact-id"),
+        order=integer(order, "--order"),
+    )
     if "artifact_b" not in body:
         raise ApiError(
-            'artifact map create: the --data file must name the target, e.g. {"artifact_b": 42} '
+            "artifact map create: --artifact-id is required, the artifact to link to "
             "(`artifact map candidates` lists valid ids)"
         )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
@@ -109,6 +116,8 @@ def update_map(
     *,
     slug: str | None = None,
     id_: str | None = None,
+    artifact_id: str | None = None,
+    order: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -116,10 +125,16 @@ def update_map(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> UpdateMap | PlannedRequest:
-    """Change the fields in ``--data`` (e.g. ``order``): ``POST .../maps/<id>/`` (partial)."""
-    body = request_body(data)
+    """Change the fields given (e.g. ``--order``): ``POST .../maps/<id>/`` (partial)."""
+    body = merged(
+        data,
+        artifact_b=integer(artifact_id, "--artifact-id"),
+        order=integer(order, "--order"),
+    )
     if not body:
-        raise ApiError("artifact map update: --data is required (the fields to change)")
+        raise ApiError(
+            "artifact map update: nothing to update; pass --artifact-id, --order or --data"
+        )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     path = client.site_path(
         "artifacts", required(slug, "--slug", SLUG), "maps", _id(id_)

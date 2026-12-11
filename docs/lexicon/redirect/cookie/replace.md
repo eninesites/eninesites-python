@@ -2,7 +2,7 @@
 name: replace
 kind: verb
 domain: [eninesites]
-params: [domain, api-key, base-url, project-name, data, dry-run]
+params: [cookie-name, cookie-value, target, domain, api-key, base-url, project-name, data, dry-run]
 invocations: [""]
 summary: "Set the site's homepage cookie redirect, replacing any"
 pnode: [./README.md]

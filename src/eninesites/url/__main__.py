@@ -52,6 +52,9 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 def _cmd_create(args: argparse.Namespace) -> int:
     result = api.create_url(
+        url=args.url,
+        label=args.label,
+        params=args.params,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -76,6 +79,9 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_url(
         name=args.name,
+        url=args.url,
+        label=args.label,
+        params=args.params,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -123,7 +129,8 @@ def parser() -> argparse.ArgumentParser:
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
     p_list.add_argument(
-        "--url", help="A full URL: the page to inspect, or the saved URL to find"
+        "--url",
+        help="A full URL: the page to inspect, the address to save, or the saved one to find",
     )
     p_list.add_argument("--api-key", help="Your API key (overrides the stored one)")
     p_list.add_argument(
@@ -135,6 +142,14 @@ def parser() -> argparse.ArgumentParser:
     p_list.set_defaults(func=_cmd_list)
 
     p_create = sub.add_parser("create")
+    p_create.add_argument(
+        "--url",
+        help="A full URL: the page to inspect, the address to save, or the saved one to find",
+    )
+    p_create.add_argument("--label", help="Label for the saved URL")
+    p_create.add_argument(
+        "--params", help="Query string for the saved URL (the part after '?')"
+    )
     p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
@@ -169,6 +184,14 @@ def parser() -> argparse.ArgumentParser:
     p_update = sub.add_parser("update")
     p_update.add_argument(
         "--name", required=True, help="Name of the site, theme, artifact, tag or URL"
+    )
+    p_update.add_argument(
+        "--url",
+        help="A full URL: the page to inspect, the address to save, or the saved one to find",
+    )
+    p_update.add_argument("--label", help="Label for the saved URL")
+    p_update.add_argument(
+        "--params", help="Query string for the saved URL (the part after '?')"
     )
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

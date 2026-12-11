@@ -1,14 +1,14 @@
 ---
-name: apply
+name: artifact-id
 kind: param
 domain: [eninesites]
-type: boolean
+type: string
 required: false
 defined: false
 position: []
-summary: "Fix what the check finds (server only)"
+summary: "The artifact to link to, by its id from artifact map candidates"
 pnode: [README.md]
 bearing: contract
 ---
 
-# apply
+# artifact-id

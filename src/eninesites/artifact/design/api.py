@@ -19,7 +19,7 @@ from pathlib import Path
 from eninesites.errors import ApiError
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import project, request_body, required
+from eninesites.lib.client.records import merged, project, required
 from eninesites.lib.dryrun import PlannedRequest, writes
 
 from .lib.results import DesignRow, GetDesign, UpdateDesign
@@ -53,6 +53,11 @@ def get_design(
 def update_design(
     *,
     slug: str | None = None,
+    icon_template: str | None = None,
+    card_template: str | None = None,
+    list_template: str | None = None,
+    section_view: str | None = None,
+    catalog_view: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -60,14 +65,21 @@ def update_design(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> UpdateDesign | PlannedRequest:
-    """Set design fields from the ``--data`` JSON file, e.g. ``{"card_template": "card-media"}``.
+    """Set the design fields given, e.g. ``--card-template card-media``.
 
     ``POST .../design/``: creates the design when absent, else updates the fields given.
     """
-    body = request_body(data)
+    body = merged(
+        data,
+        icon_template=icon_template,
+        card_template=card_template,
+        list_template=list_template,
+        section_view=section_view,
+        catalog_view=catalog_view,
+    )
     if not body:
         raise ApiError(
-            "artifact design update: --data is required (the design fields to set)"
+            "artifact design update: nothing to update; pass a design flag or --data"
         )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     target = required(slug, "--slug", SLUG)

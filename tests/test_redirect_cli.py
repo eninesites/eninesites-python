@@ -109,7 +109,7 @@ def test_the_servers_refusal_names_the_field(server: FakeServer, run_cli: Run) -
 
 
 def test_update_with_nothing_to_change_sends_nothing(server: FakeServer) -> None:
-    with pytest.raises(ApiError, match="--data is required"):
+    with pytest.raises(ApiError, match="nothing to update"):
         api.update_redirect(id_="4")
     assert not server.calls
 

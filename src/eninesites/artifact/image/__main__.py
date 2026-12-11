@@ -162,11 +162,9 @@ def parser() -> argparse.ArgumentParser:
         "--project-name", help="Config profile to use (default: default)"
     )
     p_attach.add_argument(
-        "--media", required=True, help="Image to add, by its id from media list"
+        "--media", required=True, help="Image, by its id from media list"
     )
-    p_attach.add_argument(
-        "--order", help="Position among the artifact's URLs or images, 0 or more"
-    )
+    p_attach.add_argument("--order", help="Position among its siblings, 0 or more")
     p_attach.set_defaults(func=_cmd_attach)
 
     p_get = sub.add_parser("get")
@@ -244,7 +242,7 @@ def parser() -> argparse.ArgumentParser:
     p_update.add_argument(
         "--order",
         required=True,
-        help="Position among the artifact's URLs or images, 0 or more",
+        help="Position among its siblings, 0 or more",
     )
     p_update.set_defaults(func=_cmd_update)
 

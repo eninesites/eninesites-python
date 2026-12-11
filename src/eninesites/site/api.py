@@ -5,8 +5,8 @@ nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
 Each verb reaches the eninesites REST API through ``lib.client``. ``site select`` is local:
-it records the site later commands use when ``--domain`` is not given. ``delete``,
-``check``, ``review``, ``propose`` and ``build`` have no REST endpoint and refuse.
+it records the site later commands use when ``--domain`` is not given. ``propose`` and
+``build`` have no REST endpoint and refuse.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
@@ -37,11 +37,9 @@ from eninesites.lib.jsonvalue import JsonObject
 
 from .lib.results import (
     BuildSite,
-    CheckSite,
     ConfigureSite,
     CopySite,
     CreateSite,
-    DeleteSite,
     DumpSite,
     GetSite,
     ListSite,
@@ -49,7 +47,6 @@ from .lib.results import (
     ProposeSite,
     RandomizeSubdomainSite,
     RestoreSite,
-    ReviewSite,
     SelectSite,
     SiteRow,
 )
@@ -62,6 +59,7 @@ DUMP_FORMATS = ("json", "zip")
 def create_site(
     *,
     name: str | None = None,
+    subdomain: str | None = None,
     domain: str | None = None,
     email: str | None = None,
     phone: str | None = None,
@@ -88,6 +86,7 @@ def create_site(
         email=email,
         phone=phone,
         plan=str(plan) if plan else None,
+        subdomain=subdomain,
     )
     if theme:
         site_config = body.setdefault("config", {})
@@ -311,33 +310,6 @@ def _section(body: dict[str, object], key: str, **fields: str | bool | None) -> 
 
 
 @writes
-def delete_site(
-    *, domain: str | None = None, dry_run: bool = False
-) -> DeleteSite | PlannedRequest:
-    """Refuse: the REST API has no site DELETE; the site route serves GET and POST."""
-    del domain, dry_run
-    raise not_over_rest(
-        "site delete", "it runs only on the server, for an administrator"
-    )
-
-
-def check_site(*, domain: str | None = None) -> CheckSite:
-    """Refuse: the site health check runs only on the server."""
-    del domain
-    raise not_over_rest(
-        "site check", "it runs only on the server, for an administrator"
-    )
-
-
-def review_site(*, domain: str | None = None) -> ReviewSite:
-    """Refuse: the site overview runs only on the server."""
-    del domain
-    raise not_over_rest(
-        "site review", "it runs only on the server, for an administrator"
-    )
-
-
-@writes
 def select_site(
     *,
     domain: str | None = None,
@@ -418,9 +390,7 @@ def build_site(
 
 # The verbs the eninesites REST API has no endpoint for: each raises `ApiError` saying
 # where the operation lives instead. Read mechanically by the tests, one home.
-NOT_OVER_REST: frozenset[str] = frozenset(
-    {"delete", "check", "review", "propose", "build"}
-)
+NOT_OVER_REST: frozenset[str] = frozenset({"propose", "build"})
 
 
 def get_site(
@@ -482,9 +452,6 @@ VERBS: dict[str, Callable[..., object]] = {
     "restore": restore_site,
     "copy": copy_site,
     "configure": configure_site,
-    "delete": delete_site,
-    "check": check_site,
-    "review": review_site,
     "select": select_site,
     "randomize-subdomain": randomize_subdomain_site,
     "propose": propose_site,

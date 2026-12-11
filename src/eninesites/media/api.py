@@ -21,7 +21,7 @@ from pathlib import Path
 from eninesites.errors import ApiError
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import project, request_body, required, rows
+from eninesites.lib.client.records import merged, project, required, rows
 from eninesites.lib.dryrun import PlannedRequest, writes
 
 from .lib.results import (
@@ -92,6 +92,7 @@ def get_media(
 def update_media(
     *,
     slug: str | None = None,
+    filename: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
@@ -99,12 +100,13 @@ def update_media(
     data: Path | None = None,
     dry_run: bool = False,
 ) -> UpdateMedia | PlannedRequest:
-    """Change metadata from ``--data`` (e.g. ``filename``): ``POST .../media/<slug>/``."""
-    body = request_body(data)
+    """Change metadata (``--filename``): ``POST .../media/<slug>/``."""
+    body = merged(
+        data,
+        filename=filename,
+    )
     if not body:
-        raise ApiError(
-            'media update: --data is required: a JSON file such as {"filename": "hero"}'
-        )
+        raise ApiError("media update: nothing to update; pass --filename or --data")
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     path = client.site_path("media", required(slug, "--slug", SLUG))
     result: UpdateMedia = project(client.json("POST", path, body=body), UpdateMedia)

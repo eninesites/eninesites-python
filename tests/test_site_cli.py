@@ -32,9 +32,6 @@ SAMPLES: dict[str, dict[str, Any]] = {
     "restore": {"path": Path("site.zip")},
     "copy": {"to": "copy.example", "plan": Path("free")},
     "configure": {"title": "Acme", "colors_primary": "#112233"},
-    "delete": {},
-    "check": {},
-    "review": {},
     "select": {"domain": "other.example"},
     "randomize-subdomain": {},
     "propose": {},
@@ -259,9 +256,17 @@ def test_copy_needs_a_destination() -> None:
 
 def test_site_verbs_without_an_endpoint_are_the_documented_ones() -> None:
     # Pinned independently of the api: the server's URL conf has no route for these.
-    assert api.NOT_OVER_REST == frozenset(
-        {"delete", "check", "review", "propose", "build"}
-    )
+    assert api.NOT_OVER_REST == frozenset({"propose", "build"})
+
+
+@pytest.mark.parametrize("verb", ["delete", "check", "review"])
+def test_the_servers_admin_verbs_are_not_offered(
+    verb: str, run_cli: Callable[..., tuple[int, str, str]]
+) -> None:
+    # Deleting, checking and reviewing a site are the server operator's, not a client's.
+    code, out, err = run_cli(cli.main, [verb])
+    assert (code, out) == (2, "")
+    assert f"unknown verb '{verb}'" in err
 
 
 def test_the_cli_sends_the_path_and_has_no_file_switch(

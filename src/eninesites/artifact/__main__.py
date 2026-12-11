@@ -81,6 +81,21 @@ def _cmd_create(args: argparse.Namespace) -> int:
         pnode=args.pnode,
         content=args.content,
         published=args.published,
+        display_name=args.display_name,
+        display_plural=args.display_plural,
+        short_title=args.short_title,
+        tagline=args.tagline,
+        description=args.description,
+        icon=args.icon,
+        media=args.media,
+        link=args.link,
+        order=args.order,
+        navbar=args.navbar,
+        footer=args.footer,
+        featured=args.featured,
+        hide_from_homepage=args.hide_from_homepage,
+        own_page=args.own_page,
+        html=args.html,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -97,6 +112,23 @@ def _cmd_update(args: argparse.Namespace) -> int:
         title=args.title,
         content=args.content,
         published=args.published,
+        name=args.name,
+        pnode=args.pnode,
+        display_name=args.display_name,
+        display_plural=args.display_plural,
+        short_title=args.short_title,
+        tagline=args.tagline,
+        description=args.description,
+        icon=args.icon,
+        media=args.media,
+        link=args.link,
+        order=args.order,
+        navbar=args.navbar,
+        footer=args.footer,
+        featured=args.featured,
+        hide_from_homepage=args.hide_from_homepage,
+        own_page=args.own_page,
+        html=args.html,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -127,16 +159,13 @@ def subcommands() -> list[tuple[str, str]]:
         ("create", "Create an artifact (root or child)"),
         (
             "update",
-            (
-                "Update artifact fields (send 'parent'/'parent_pk' to move; empty"
-                " parent makes it a root)"
-            ),
+            "Update artifact fields (--pnode moves it; an empty --pnode makes it a root)",
         ),
         ("delete", "Delete artifact"),
     ]
 
 
-def parser() -> argparse.ArgumentParser:
+def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     """Build the parser without parsing: the audit and --help both read this."""
     p = NounParser(
         prog="python -m eninesites.artifact",
@@ -189,6 +218,44 @@ def parser() -> argparse.ArgumentParser:
         "--published", help="Publish the content: true (default) or false"
     )
     p_create.add_argument(
+        "--display-name",
+        help="Label for the content in links and headings (at most 32 characters)",
+    )
+    p_create.add_argument(
+        "--display-plural", help="Plural of the content's label (at most 48 characters)"
+    )
+    p_create.add_argument(
+        "--short-title",
+        help="Shorter title for menus and tight spaces (at most 64 characters)",
+    )
+    p_create.add_argument("--tagline", help="Tagline shown with the content's title")
+    p_create.add_argument(
+        "--description",
+        help="Short description of the content or SEO page; for site propose, the site you want",
+    )
+    p_create.add_argument("--icon", help="Icon for the content")
+    p_create.add_argument("--media", help="Image, by its id from media list")
+    p_create.add_argument(
+        "--link", help="Where the content links to, by its id from url list"
+    )
+    p_create.add_argument("--order", help="Position among its siblings, 0 or more")
+    p_create.add_argument(
+        "--navbar", help="Show the content in the site's menu: true or false"
+    )
+    p_create.add_argument(
+        "--footer", help="Show the content in the site's footer: true or false"
+    )
+    p_create.add_argument("--featured", help="Feature the content: true or false")
+    p_create.add_argument(
+        "--hide-from-homepage", help="Hide the content from the homepage: true or false"
+    )
+    p_create.add_argument(
+        "--own-page", help="Give the content its own page: true (default) or false"
+    )
+    p_create.add_argument(
+        "--html", help="Custom HTML for the content (the server cleans it)"
+    )
+    p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
     p_create.add_argument("--api-key", help="Your API key (overrides the stored one)")
@@ -213,6 +280,50 @@ def parser() -> argparse.ArgumentParser:
     p_update.add_argument("--content", help="Body text for your content")
     p_update.add_argument(
         "--published", help="Publish the content: true (default) or false"
+    )
+    p_update.add_argument(
+        "--name", help="Name of the site, theme, artifact, tag or URL"
+    )
+    p_update.add_argument(
+        "--pnode", help="Parent content, by name or slug (default: top level)"
+    )
+    p_update.add_argument(
+        "--display-name",
+        help="Label for the content in links and headings (at most 32 characters)",
+    )
+    p_update.add_argument(
+        "--display-plural", help="Plural of the content's label (at most 48 characters)"
+    )
+    p_update.add_argument(
+        "--short-title",
+        help="Shorter title for menus and tight spaces (at most 64 characters)",
+    )
+    p_update.add_argument("--tagline", help="Tagline shown with the content's title")
+    p_update.add_argument(
+        "--description",
+        help="Short description of the content or SEO page; for site propose, the site you want",
+    )
+    p_update.add_argument("--icon", help="Icon for the content")
+    p_update.add_argument("--media", help="Image, by its id from media list")
+    p_update.add_argument(
+        "--link", help="Where the content links to, by its id from url list"
+    )
+    p_update.add_argument("--order", help="Position among its siblings, 0 or more")
+    p_update.add_argument(
+        "--navbar", help="Show the content in the site's menu: true or false"
+    )
+    p_update.add_argument(
+        "--footer", help="Show the content in the site's footer: true or false"
+    )
+    p_update.add_argument("--featured", help="Feature the content: true or false")
+    p_update.add_argument(
+        "--hide-from-homepage", help="Hide the content from the homepage: true or false"
+    )
+    p_update.add_argument(
+        "--own-page", help="Give the content its own page: true (default) or false"
+    )
+    p_update.add_argument(
+        "--html", help="Custom HTML for the content (the server cleans it)"
     )
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

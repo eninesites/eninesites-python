@@ -51,6 +51,10 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 def _cmd_create(args: argparse.Namespace) -> int:
     result = api.create_urlmap(
+        site_path=args.site_path,
+        slug=args.slug,
+        projection=args.projection,
+        redirect=args.redirect,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -75,6 +79,10 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_urlmap(
         id_=args.id_,
+        site_path=args.site_path,
+        slug=args.slug,
+        projection=args.projection,
+        redirect=args.redirect,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -132,6 +140,21 @@ def parser() -> argparse.ArgumentParser:
 
     p_create = sub.add_parser("create")
     p_create.add_argument(
+        "--site-path", help="Path on your site, e.g. academy or services/web"
+    )
+    p_create.add_argument(
+        "--slug", help="Artifact name or slug; for media and tags, their slug"
+    )
+    p_create.add_argument(
+        "--projection",
+        choices=["detail", "catalog", "landing"],
+        help="Which page the address shows: detail, catalog or landing",
+    )
+    p_create.add_argument(
+        "--redirect",
+        help="Redirect the address to the artifact's own: true or false (default)",
+    )
+    p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
     p_create.add_argument("--api-key", help="Your API key (overrides the stored one)")
@@ -173,6 +196,21 @@ def parser() -> argparse.ArgumentParser:
         metavar="ID",
         required=True,
         help="Entry id, from the matching list command",
+    )
+    p_update.add_argument(
+        "--site-path", help="Path on your site, e.g. academy or services/web"
+    )
+    p_update.add_argument(
+        "--slug", help="Artifact name or slug; for media and tags, their slug"
+    )
+    p_update.add_argument(
+        "--projection",
+        choices=["detail", "catalog", "landing"],
+        help="Which page the address shows: detail, catalog or landing",
+    )
+    p_update.add_argument(
+        "--redirect",
+        help="Redirect the address to the artifact's own: true or false (default)",
     )
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

@@ -2,7 +2,7 @@
 name: create
 kind: verb
 domain: [eninesites]
-params: [domain, api-key, base-url, project-name, data, dry-run]
+params: [site-path, target, domain, api-key, base-url, project-name, data, dry-run]
 invocations: [""]
 summary: "Redirect a path, and everything under it, to an https address"
 pnode: [./README.md]

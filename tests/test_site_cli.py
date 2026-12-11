@@ -34,13 +34,11 @@ SAMPLES: dict[str, dict[str, Any]] = {
     "configure": {"title": "Acme", "colors_primary": "#112233"},
     "select": {"domain": "other.example"},
     "randomize-subdomain": {},
-    "propose": {},
-    "build": {},
     "get": {},
 }
 
 # Verbs with no REST endpoint: they refuse instead of returning.
-UNAVAILABLE: set[str] = set(api.NOT_OVER_REST)
+UNAVAILABLE: set[str] = set()
 
 # The request each verb's sample sends (method, path), from the server's URL conf.
 ROUTES: dict[str, tuple[str, str]] = {
@@ -254,9 +252,14 @@ def test_copy_needs_a_destination() -> None:
         api.copy_site()
 
 
-def test_site_verbs_without_an_endpoint_are_the_documented_ones() -> None:
-    # Pinned independently of the api: the server's URL conf has no route for these.
-    assert api.NOT_OVER_REST == frozenset({"propose", "build"})
+@pytest.mark.parametrize("verb", ["propose", "build"])
+def test_the_chat_only_verbs_are_not_offered(
+    verb: str, run_cli: Callable[..., tuple[int, str, str]]
+) -> None:
+    # Proposing and building a site are chat tools; the REST API has no endpoint for them.
+    code, out, err = run_cli(cli.main, [verb])
+    assert (code, out) == (2, "")
+    assert f"unknown verb '{verb}'" in err
 
 
 @pytest.mark.parametrize("verb", ["delete", "check", "review"])

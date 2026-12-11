@@ -11,8 +11,7 @@ bearing: orientation
 The eninesites CLI lets you build and manage eninesites websites from the terminal, so the
 same work runs from a script or a cron job as easily as by hand.
 
-> **Status: early.** Every command below calls the eninesites REST API, except the few
-> listed under [Not available over the API](#not-available-over-the-api).
+> **Status: early.** Every command below calls the eninesites REST API.
 
 **The CLI covers:**
 
@@ -203,7 +202,7 @@ and `media/original/`), a `create.sh` that builds the site from nothing with thi
 | `artifact.image` | attach, detach, get, list, update |
 | `artifact.map` | candidates, create, delete, get, list, update |
 | `artifact.role` | assign, list, replace, unassign |
-| `artifact.tag` | attach, detach, list |
+| `artifact.tag` | attach, detach, get, list |
 | `artifact.url` | attach, detach, get, list, update |
 | `audit` | get, run |
 | `media` | delete, get, list, update, upload |
@@ -211,18 +210,13 @@ and `media/original/`), a `create.sh` that builds the site from nothing with thi
 | `redirect` | create, delete, get, list, update |
 | `redirect.cookie` | delete, get, replace |
 | `seo` | create, delete, get, list, update |
-| `site` | build, configure, copy, create, dump, get, list, load, propose, randomize-subdomain, restore, select |
+| `site` | configure, copy, create, dump, get, list, load, randomize-subdomain, restore, select |
 | `tag` | create, delete, get, list, update |
 | `theme` | list |
 | `theme.custom` | delete, export, import |
 | `url` | create, delete, get, list, update |
 | `urlmap` | create, delete, get, list, update |
 | `user` | add, get, list, remove, update |
-
-## Not available over the API
-
-`site propose` and `site build` are declared but the eninesites REST API has no endpoint for
-them: they are chat tools. Each exits 2 with a message saying so.
 
 ## Documentation
 

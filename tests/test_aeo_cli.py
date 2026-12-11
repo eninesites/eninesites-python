@@ -18,7 +18,7 @@ from eninesites.aeo.lib.renderer import plaintext
 
 # One real call per verb, for the test that checks each result against its type.
 SAMPLES: dict[str, dict[str, Any]] = {
-    "inspect": {"url": "https://example.com/"},
+    "inspect": {},
 }
 
 # Verbs with no REST endpoint: they refuse instead of returning.
@@ -26,7 +26,7 @@ UNAVAILABLE: set[str] = set()
 
 # The request each verb's sample sends (method, path), from the server's URL conf.
 ROUTES: dict[str, tuple[str, str]] = {
-    "inspect": ("GET", "/api/v1/manager/inspect/aeo/"),
+    "inspect": ("GET", "/api/v1/site/example.com/aeo/"),
 }
 
 
@@ -48,6 +48,13 @@ def test_aeo_verbs_send_the_documented_request(verb: str, server: FakeServer) ->
     method, path = ROUTES[verb]
     sent = server.calls[0]
     assert (sent.method, sent.path) == (method, path)
+
+
+def test_inspect_takes_no_url(run_cli: Callable[..., tuple[int, str, str]]) -> None:
+    # One page by URL is the server's internal inspector, not part of the public API.
+    code, out, err = run_cli(cli.main, ["inspect", "--url", "https://example.com/"])
+    assert (code, out) == (2, "")
+    assert "--url" in err
 
 
 def test_inspect_text_shows_only_the_columns_the_server_sent(

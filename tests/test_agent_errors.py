@@ -17,8 +17,10 @@ from conftest import FakeServer
 
 import eninesites.artifact.__main__ as artifact
 import eninesites.site.__main__ as site
+import eninesites.site.api as site_api
 from eninesites.errors import ApiError
 from eninesites.lib.client import http
+from eninesites.lib.client.records import not_over_rest
 
 Run = Callable[..., tuple[int, str, str]]
 PATH = "/api/v1/site/example.com/artifacts/about/"
@@ -133,8 +135,15 @@ def test_an_input_refusal_is_code_refused(server: FakeServer, run_cli: Run) -> N
     assert not server.calls
 
 
-def test_a_verb_with_no_endpoint_is_code_not_available(run_cli: Run) -> None:
-    exit_code, _, err = run_cli(site.main, ["propose", "--json"])
+def test_a_verb_with_no_endpoint_is_code_not_available(
+    run_cli: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No verb lacks an endpoint today; the refusal a future one raises keeps its code.
+    def refuse(**_: Any) -> None:
+        raise not_over_rest("site get", "it exists only as a chat tool")
+
+    monkeypatch.setattr(site_api, "get_site", refuse)
+    exit_code, _, err = run_cli(site.main, ["get", "--json"])
     record = refusal_of(err)
     assert (exit_code, record["code"]) == (2, "not_available")
     assert "chat tool" in record["detail"]

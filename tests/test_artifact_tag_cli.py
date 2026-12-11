@@ -20,6 +20,7 @@ SAMPLES: dict[str, dict[str, Any]] = {
     "list": {"slug": "services"},
     "attach": {"slug": "services", "tag": "news"},
     "detach": {"slug": "services", "tag": "news"},
+    "get": {"slug": "services", "tag": "news"},
 }
 
 # Verbs with no REST endpoint: they refuse instead of returning.
@@ -28,6 +29,7 @@ UNAVAILABLE: set[str] = set()
 # The request each verb's sample sends (method, path), from the server's URL conf.
 ROUTES: dict[str, tuple[str, str]] = {
     "list": ("GET", "/api/v1/site/example.com/artifacts/services/tags/"),
+    "get": ("GET", "/api/v1/site/example.com/artifacts/services/tags/news/"),
     "attach": ("POST", "/api/v1/site/example.com/artifacts/services/tags/"),
     "detach": ("DELETE", "/api/v1/site/example.com/artifacts/services/tags/news/"),
 }

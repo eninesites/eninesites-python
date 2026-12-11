@@ -130,7 +130,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p_list.add_argument(
         "--url",
-        help="A full URL: the page to inspect, the address to save, or the saved one to find",
+        help="A full URL: the address to save, or the saved one to find",
     )
     p_list.add_argument("--api-key", help="Your API key (overrides the stored one)")
     p_list.add_argument(
@@ -144,7 +144,7 @@ def parser() -> argparse.ArgumentParser:
     p_create = sub.add_parser("create")
     p_create.add_argument(
         "--url",
-        help="A full URL: the page to inspect, the address to save, or the saved one to find",
+        help="A full URL: the address to save, or the saved one to find",
     )
     p_create.add_argument("--label", help="Label for the saved URL")
     p_create.add_argument(
@@ -187,7 +187,7 @@ def parser() -> argparse.ArgumentParser:
     )
     p_update.add_argument(
         "--url",
-        help="A full URL: the page to inspect, the address to save, or the saved one to find",
+        help="A full URL: the address to save, or the saved one to find",
     )
     p_update.add_argument("--label", help="Label for the saved URL")
     p_update.add_argument(

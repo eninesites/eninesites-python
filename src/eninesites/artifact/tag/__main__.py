@@ -75,10 +75,23 @@ def _cmd_detach(args: argparse.Namespace) -> int:
     return json_renderer.show(args, result, plaintext.print_detach)
 
 
+def _cmd_get(args: argparse.Namespace) -> int:
+    result = api.get_tag(
+        slug=args.slug,
+        tag=args.tag,
+        domain=args.domain,
+        api_key=args.api_key,
+        base_url=args.base_url,
+        project_name=args.project_name,
+    )
+    return json_renderer.show(args, result, plaintext.print_get)
+
+
 def subcommands() -> list[tuple[str, str]]:
     """One (verb, summary) per verb: the one home of each verb's help text."""
     return [
         ("list", "List tags on artifact"),
+        ("get", "Show one tag on artifact"),
         ("attach", "Assign tag to artifact (idempotent)"),
         ("detach", "Remove tag from artifact"),
     ]
@@ -152,6 +165,27 @@ def parser() -> argparse.ArgumentParser:
         "--project-name", help="Config profile to use (default: default)"
     )
     p_detach.set_defaults(func=_cmd_detach)
+
+    p_get = sub.add_parser("get")
+    p_get.add_argument(
+        "--slug",
+        required=True,
+        help="Artifact name or slug; for media and tags, their slug",
+    )
+    p_get.add_argument(
+        "--tag", required=True, help="Tag to add or remove, from tag list"
+    )
+    p_get.add_argument(
+        "--domain", help="Your site's domain (overrides the one set by site select)"
+    )
+    p_get.add_argument("--api-key", help="Your API key (overrides the stored one)")
+    p_get.add_argument(
+        "--base-url", help="Server to talk to (default: https://eninesites.com)"
+    )
+    p_get.add_argument(
+        "--project-name", help="Config profile to use (default: default)"
+    )
+    p_get.set_defaults(func=_cmd_get)
 
     for verb_parser in sub.choices.values():
         json_renderer.add_flag(verb_parser)

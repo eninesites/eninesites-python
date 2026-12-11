@@ -231,7 +231,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     p_create.add_argument("--tagline", help="Tagline shown with the content's title")
     p_create.add_argument(
         "--description",
-        help="Short description of the content or SEO page; for site propose, the site you want",
+        help="Short description of the content or SEO page",
     )
     p_create.add_argument("--icon", help="Icon for the content")
     p_create.add_argument("--media", help="Image, by its id from media list")
@@ -301,7 +301,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     p_update.add_argument("--tagline", help="Tagline shown with the content's title")
     p_update.add_argument(
         "--description",
-        help="Short description of the content or SEO page; for site propose, the site you want",
+        help="Short description of the content or SEO page",
     )
     p_update.add_argument("--icon", help="Icon for the content")
     p_update.add_argument("--media", help="Image, by its id from media list")

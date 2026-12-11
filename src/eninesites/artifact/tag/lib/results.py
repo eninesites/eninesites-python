@@ -40,3 +40,7 @@ class DetachTag(TypedDict):
     slug: str
     tag: str
     detached: bool
+
+
+class GetTag(TagRow):
+    """What ``artifact tag get`` returns: the tag, when it is on the artifact."""

@@ -90,14 +90,6 @@ class RandomizeSubdomainSite(TypedDict):
     subdomain: str
 
 
-class ProposeSite(TypedDict):
-    """What ``site propose`` would return. It has no REST endpoint, so it never returns."""
-
-
-class BuildSite(TypedDict):
-    """What ``site build`` would return. It has no REST endpoint, so it never returns."""
-
-
 class GetSite(TypedDict):
     """What ``site get`` returns: the site's configuration, ``GET .../configure/``.
 

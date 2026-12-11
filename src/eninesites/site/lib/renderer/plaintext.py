@@ -12,7 +12,6 @@ import sys
 from eninesites.lib.renderer import text
 
 from ..results import (
-    BuildSite,
     ConfigureSite,
     CopySite,
     CreateSite,
@@ -20,7 +19,6 @@ from ..results import (
     GetSite,
     ListSite,
     LoadSite,
-    ProposeSite,
     RandomizeSubdomainSite,
     RestoreSite,
     SelectSite,
@@ -77,16 +75,6 @@ def print_select(result: SelectSite) -> None:
 def print_randomize_subdomain(result: RandomizeSubdomainSite) -> None:
     """``site randomize-subdomain`` as text: the new subdomain."""
     text.line(f"{result['domain']}: new subdomain {result['subdomain']}")
-
-
-def print_propose(result: ProposeSite) -> None:
-    """``site propose`` never returns (no REST endpoint); kept for the form."""
-    text.record(result)
-
-
-def print_build(result: BuildSite) -> None:
-    """``site build`` never returns (no REST endpoint); kept for the form."""
-    text.record(result)
 
 
 def print_get(result: GetSite) -> None:

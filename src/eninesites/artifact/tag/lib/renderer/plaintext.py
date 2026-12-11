@@ -10,7 +10,7 @@ import sys
 
 from eninesites.lib.renderer import text
 
-from ..results import AttachTag, DetachTag, ListTag
+from ..results import AttachTag, DetachTag, GetTag, ListTag
 
 
 def print_list(result: ListTag) -> None:
@@ -26,6 +26,11 @@ def print_attach(result: AttachTag) -> None:
 def print_detach(result: DetachTag) -> None:
     """``artifact tag detach`` as text."""
     text.line(f"Removed tag {result['tag']} from {result['slug']}")
+
+
+def print_get(result: GetTag) -> None:
+    """``artifact tag get`` as text."""
+    text.record(dict(result))
 
 
 def error(message: str) -> None:

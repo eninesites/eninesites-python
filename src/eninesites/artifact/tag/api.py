@@ -5,7 +5,7 @@ nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
 Server routes: ``.../artifacts/<slug>/tags/`` (GET a bare array,
-POST ``{"tag": <tag slug>}``, idempotent) and ``.../tags/<tag slug>/`` (DELETE). Tags go on
+POST ``{"tag": <tag slug>}``, idempotent) and ``.../tags/<tag slug>/`` (GET, DELETE). Tags go on
 depth-1 and depth-2 artifacts only; the server refuses others with a 400.
 """
 
@@ -19,10 +19,10 @@ from collections.abc import Callable
 
 from eninesites.lib.client import credentials
 from eninesites.lib.client.http import connect
-from eninesites.lib.client.records import required, rows
+from eninesites.lib.client.records import project, required, rows
 from eninesites.lib.dryrun import PlannedRequest, writes
 
-from .lib.results import AttachTag, DetachTag, ListTag, TagRow
+from .lib.results import AttachTag, DetachTag, GetTag, ListTag, TagRow
 
 SLUG = "the artifact's name or slug"
 TAG = "the tag's slug"
@@ -45,6 +45,24 @@ def list_tag(
         "slug": target,
         "tags": tags,
     }
+
+
+def get_tag(
+    *,
+    slug: str | None = None,
+    tag: str | None = None,
+    domain: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    project_name: str | None = None,
+) -> GetTag:
+    """One tag on the artifact: ``GET .../tags/<tag slug>/`` (404 when it is not on it)."""
+    chosen = required(tag, "--tag", TAG)
+    client = connect(api_key, base_url, project_name, domain)
+    target = required(slug, "--slug", SLUG)
+    path = client.site_path("artifacts", target, "tags", chosen)
+    result: GetTag = project(client.get(path), GetTag)
+    return result
 
 
 @writes
@@ -100,6 +118,7 @@ def detach_tag(
 # literal to find each verb.
 VERBS: dict[str, Callable[..., object]] = {
     "list": list_tag,
+    "get": get_tag,
     "attach": attach_tag,
     "detach": detach_tag,
 }

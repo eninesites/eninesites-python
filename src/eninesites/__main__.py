@@ -47,7 +47,7 @@ def commands() -> list[tuple[str, str]]:
         ("media", "Media upload and management"),
         ("user", "Site user management"),
         ("audit", "Audit your site for AEO + SEO compliance"),
-        ("aeo", "View the JSON-LD emitted by a page or the whole site"),
+        ("aeo", "View the JSON-LD emitted by every page of your site"),
         ("seo", "SEO page management"),
         ("plan", "Subscription plans you can create a site on"),
         ("redirect", "Send paths your site has no page for to another address"),

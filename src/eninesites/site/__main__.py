@@ -158,20 +158,6 @@ def _cmd_randomize_subdomain(args: argparse.Namespace) -> int:
     return json_renderer.show(args, result, plaintext.print_randomize_subdomain)
 
 
-def _cmd_propose(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.propose_site(description=args.description, name_hint=args.name_hint)
-    return json_renderer.show(args, result, plaintext.print_propose)
-
-
-def _cmd_build(args: argparse.Namespace) -> int:
-    # The api verb only refuses (not over REST), so it never returns.
-    # pylint: disable-next=assignment-from-no-return
-    result = api.build_site(proposal=args.proposal, dry_run=args.dry_run)
-    return json_renderer.show(args, result, plaintext.print_build)
-
-
 def _cmd_get(args: argparse.Namespace) -> int:
     result = api.get_site(
         domain=args.domain,
@@ -200,20 +186,6 @@ def subcommands() -> list[tuple[str, str]]:
         ),
         ("select", "Set a default site, so you can leave out --domain"),
         ("randomize-subdomain", "Randomize the site's subdomain"),
-        (
-            "propose",
-            (
-                "Not available over the REST API: it exists only as the chat tool"
-                " `propose_site_from_description`"
-            ),
-        ),
-        (
-            "build",
-            (
-                "Not available over the REST API: it exists only as the chat tool"
-                " `build_site_from_spec`"
-            ),
-        ),
         ("get", "Show your site's name, whether it is online, its theme and headings"),
     ]
 
@@ -405,22 +377,6 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         "--project-name", help="Config profile to use (default: default)"
     )
     p_randomize_subdomain.set_defaults(func=_cmd_randomize_subdomain)
-
-    p_propose = sub.add_parser("propose")
-    p_propose.add_argument(
-        "--description",
-        help="Short description of the content or SEO page; for site propose, the site you want",
-    )
-    p_propose.add_argument(
-        "--name-hint", help="Suggested name for the site (chat only)"
-    )
-    p_propose.set_defaults(func=_cmd_propose)
-
-    p_build = sub.add_parser("build")
-    p_build.add_argument(
-        "--proposal", help="Proposal to build the site from (chat only)"
-    )
-    p_build.set_defaults(func=_cmd_build)
 
     p_get = sub.add_parser("get")
     p_get.add_argument(

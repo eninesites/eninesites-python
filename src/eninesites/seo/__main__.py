@@ -142,7 +142,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     p_create.add_argument("--page-title", help="Title the page shows in search results")
     p_create.add_argument(
         "--description",
-        help="Short description of the content or SEO page; for site propose, the site you want",
+        help="Short description of the content or SEO page",
     )
     p_create.add_argument("--keywords", help="Keywords for the page")
     p_create.add_argument(
@@ -195,7 +195,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     p_update.add_argument("--page-title", help="Title the page shows in search results")
     p_update.add_argument(
         "--description",
-        help="Short description of the content or SEO page; for site propose, the site you want",
+        help="Short description of the content or SEO page",
     )
     p_update.add_argument("--keywords", help="Keywords for the page")
     p_update.add_argument(

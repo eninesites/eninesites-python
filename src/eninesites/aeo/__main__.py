@@ -1,6 +1,6 @@
 """CLI entry: python -m eninesites.aeo
 
-View the JSON-LD emitted by a page or the whole site
+View the JSON-LD emitted by every page of your site
 
 A thin surface over ``api``: each verb is one ``_cmd_<verb>`` that calls one api function
 and hands its result to a renderer. It decides nothing and prints nothing itself. Every
@@ -39,7 +39,6 @@ def _print_commands() -> None:
 
 def _cmd_inspect(args: argparse.Namespace) -> int:
     result = api.inspect_aeo(
-        url=args.url,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -51,7 +50,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
 def subcommands() -> list[tuple[str, str]]:
     """One (verb, summary) per verb: the one home of each verb's help text."""
     return [
-        ("inspect", "Show the JSON-LD emitted by one URL, or by every page of a site"),
+        ("inspect", "Show the JSON-LD emitted by every page of your site"),
     ]
 
 
@@ -59,16 +58,12 @@ def parser() -> argparse.ArgumentParser:
     """Build the parser without parsing: the audit and --help both read this."""
     p = NounParser(
         prog="python -m eninesites.aeo",
-        description="View the JSON-LD emitted by a page or the whole site",
+        description="View the JSON-LD emitted by every page of your site",
         nodes=commands(),
     )
     sub = p.verbs(subcommands(), dest="phase")
 
     p_inspect = sub.add_parser("inspect")
-    p_inspect.add_argument(
-        "--url",
-        help="A full URL: the page to inspect, the address to save, or the saved one to find",
-    )
     p_inspect.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )

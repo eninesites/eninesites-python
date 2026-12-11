@@ -1,6 +1,6 @@
 """Browser login: the OAuth flow the eninesites MCP connector uses, run from the terminal.
 
-The server (django-oauth-toolkit with dynamic client registration) offers the
+The server (OAuth 2.1 with dynamic client registration) offers the
 authorization-code grant with PKCE (S256 only) and the refresh-token grant; nothing else, so
 there is no device flow and a login needs a browser on this machine. The steps:
 
@@ -50,8 +50,8 @@ from .credentials import Settings
 REGISTER_PATH = "/o/register/"
 AUTHORIZE_PATH = "/o/authorize/"
 TOKEN_PATH = "/o/token/"
-#: django-oauth-toolkit's own path (``oauth2_provider/urls.py``), with an underscore. The
-#: server's discovery document advertises ``/o/revoke-token/``, which answers 404.
+#: The server's token-revocation path, with an underscore: fixed here like the others,
+#: because the discovery document is not read (above).
 REVOKE_PATH = "/o/revoke_token/"
 #: What the client registers; the listener's port is added at authorize time.
 REDIRECT_URI = "http://127.0.0.1/callback"

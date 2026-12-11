@@ -1,7 +1,7 @@
 """The shapes the aeo api returns: one TypedDict per verb, and its rows.
 
-The one home of every AEO-inspection result shape. A page follows the server's inspect
-envelope; ``json_ld`` is the structured data the page emits, free-form, so it is bounded
+The one home of every AEO-inspection result shape. A page follows the server's AEO
+record; ``json_ld`` is the structured data the page emits, free-form, so it is bounded
 JSON.
 """
 
@@ -38,7 +38,7 @@ class AeoPage(TypedDict, total=False):
 
 
 class InspectAeo(TypedDict):
-    """What ``aeo inspect`` returns: one page for ``--url``, every sitemap URL for a site."""
+    """What ``aeo inspect`` returns: every sitemap URL of the site."""
 
     count: int
     results: list[AeoPage]

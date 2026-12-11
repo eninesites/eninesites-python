@@ -5,8 +5,7 @@ nothing below them. Each verb is one function returning one result type from
 ``lib.results``, plain JSON. A request the api cannot run raises ``ApiError``.
 
 Each verb reaches the eninesites REST API through ``lib.client``. ``site select`` is local:
-it records the site later commands use when ``--domain`` is not given. ``propose`` and
-``build`` have no REST endpoint and refuse.
+it records the site later commands use when ``--domain`` is not given.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
@@ -29,14 +28,12 @@ from eninesites.lib.client.records import (
     boolean,
     json_file,
     merged,
-    not_over_rest,
     rows,
 )
 from eninesites.lib.dryrun import PlannedRequest, writes
 from eninesites.lib.jsonvalue import JsonObject
 
 from .lib.results import (
-    BuildSite,
     ConfigureSite,
     CopySite,
     CreateSite,
@@ -44,7 +41,6 @@ from .lib.results import (
     GetSite,
     ListSite,
     LoadSite,
-    ProposeSite,
     RandomizeSubdomainSite,
     RestoreSite,
     SelectSite,
@@ -366,33 +362,6 @@ def randomize_subdomain_site(
     }
 
 
-def propose_site(
-    *, description: str | None = None, name_hint: str | None = None
-) -> ProposeSite:
-    """Refuse: proposing a site is the chat tool ``propose_site_from_description``."""
-    del description, name_hint
-    raise not_over_rest(
-        "site propose",
-        "it exists only as the chat tool `propose_site_from_description`",
-    )
-
-
-@writes
-def build_site(
-    *, proposal: str | None = None, dry_run: bool = False
-) -> BuildSite | PlannedRequest:
-    """Refuse: building a site from a proposal is the chat tool ``build_site_from_spec``."""
-    del proposal, dry_run
-    raise not_over_rest(
-        "site build", "it exists only as the chat tool `build_site_from_spec`"
-    )
-
-
-# The verbs the eninesites REST API has no endpoint for: each raises `ApiError` saying
-# where the operation lives instead. Read mechanically by the tests, one home.
-NOT_OVER_REST: frozenset[str] = frozenset({"propose", "build"})
-
-
 def get_site(
     *,
     domain: str | None = None,
@@ -454,7 +423,5 @@ VERBS: dict[str, Callable[..., object]] = {
     "configure": configure_site,
     "select": select_site,
     "randomize-subdomain": randomize_subdomain_site,
-    "propose": propose_site,
-    "build": build_site,
     "get": get_site,
 }

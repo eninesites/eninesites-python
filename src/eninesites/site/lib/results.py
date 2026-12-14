@@ -93,8 +93,9 @@ class RandomizeSubdomainSite(TypedDict):
 class GetSite(TypedDict):
     """What ``site get`` returns: the site's configuration, ``GET .../configure/``.
 
-    The fields a person asks about first are lifted to the top: ``name`` and ``is_active``
-    from the server's ``site`` (``is_active`` false means the site is offline), and
+    The fields a person asks about first are lifted to the top: ``name``, ``is_active`` and
+    ``subdomain_editable`` from the server's ``site`` (``is_active`` false means the site is
+    offline; ``subdomain_editable`` false means the plan cannot change the subdomain), and
     ``title``, ``subtitle`` and ``copyright`` from its ``config``. ``config``, ``colors``,
     ``design`` and ``style`` are the server's own sections, unchanged (each is null until
     the site has one), so nothing the endpoint reports is lost.
@@ -104,6 +105,7 @@ class GetSite(TypedDict):
     name: str
     is_active: bool
     subdomain: str | None
+    subdomain_editable: bool | None
     theme: str | None
     title: str | None
     subtitle: str | None

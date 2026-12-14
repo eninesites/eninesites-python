@@ -2,9 +2,9 @@
 name: update
 kind: verb
 domain: [eninesites]
-params: [slug, domain, api-key, base-url, project-name, data, dry-run]
+params: [slug, id, question, answer, domain, api-key, base-url, project-name, data, dry-run]
 invocations: [""]
-summary: "Partial update of ArtifactXEOData"
+summary: "Change one FAQ (--id), or set the list from --data"
 pnode: [./README.md]
 bearing: draft
 ---

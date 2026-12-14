@@ -2,9 +2,9 @@
 name: create
 kind: verb
 domain: [eninesites]
-params: [slug, domain, api-key, base-url, project-name, data, dry-run]
+params: [slug, question, answer, domain, api-key, base-url, project-name, data, dry-run]
 invocations: [""]
-summary: "Upsert ArtifactXEOData (with optional inline FAQ sync)"
+summary: "Add one FAQ (--question, --answer), or set the list from --data"
 pnode: [./README.md]
 bearing: draft
 ---

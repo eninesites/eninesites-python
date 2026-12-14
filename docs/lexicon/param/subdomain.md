@@ -6,7 +6,7 @@ type: string
 required: false
 defined: false
 position: []
-summary: "Subdomain for the new site"
+summary: "Subdomain for your site"
 pnode: [README.md]
 bearing: contract
 ---

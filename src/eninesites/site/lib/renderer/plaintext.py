@@ -90,6 +90,7 @@ def print_get(result: GetSite) -> None:
             "name",
             "online",
             "subdomain",
+            "subdomain_editable",
             "theme",
             "title",
             "subtitle",

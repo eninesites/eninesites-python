@@ -166,7 +166,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_get.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
@@ -186,7 +186,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_update.add_argument(
         "--canonical", help="The page's path on your site, e.g. /artifact/about/"
@@ -219,7 +219,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_delete.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

@@ -147,6 +147,47 @@ def test_configure_nests_flags_over_the_file(server: FakeServer) -> None:
     assert result == {"domain": "example.com", "updated": ["theme", "config"]}
 
 
+def test_configure_lays_the_address_over_the_files_address(
+    server: FakeServer, tmp_path: Path
+) -> None:
+    source = tmp_path / "config.json"
+    source.write_text(
+        '{"site": {"address": {"streetAddress": "1 Main St", "addressLocality": "Pune"}}}'
+    )
+    api.configure_site(path=source, city="Mumbai", country="")
+    assert server.last.json() == {
+        "site": {
+            "address": {
+                "streetAddress": "1 Main St",
+                "addressLocality": "Mumbai",
+                "addressCountry": "",
+            }
+        }
+    }
+
+
+def test_configure_empty_lists_remove_the_buttons_and_links(server: FakeServer) -> None:
+    api.configure_site(cta="", social_links="")
+    assert server.last.json() == {"config": {"cta": [], "social_links": []}}
+
+
+@pytest.mark.parametrize(
+    ("given", "why"),
+    [
+        ({"cta": "Get a quote"}, "--cta 'Get a quote': expected label=action"),
+        ({"cta": "=/contact"}, "--cta '=/contact': expected label=action"),
+        ({"social_links": "3,x"}, "--social-links 'x': expected a whole number"),
+        ({"logo": "big"}, "--logo 'big': expected a whole number"),
+    ],
+)
+def test_configure_refuses_a_malformed_list_or_id(
+    given: dict[str, Any], why: str, server: FakeServer
+) -> None:
+    with pytest.raises(ApiError, match=why):
+        api.configure_site(**given)
+    assert not server.calls
+
+
 def test_configure_renames_the_site_and_takes_it_offline(server: FakeServer) -> None:
     server.add("POST", "/api/v1/site/example.com/configure/", {"updated": ["site"]})
     result = api.configure_site(name="Acme Studio", active="false")
@@ -175,6 +216,7 @@ def test_get_shows_the_name_online_state_and_the_servers_sections(
                 "name": "Acme Studio",
                 "is_active": False,
                 "subdomain": "acme",
+                "subdomain_editable": False,
                 "email": "hi@acme.example",
                 "phone": None,
                 "address": {"addressLocality": "Pune"},
@@ -189,6 +231,7 @@ def test_get_shows_the_name_online_state_and_the_servers_sections(
     result = api.get_site()
     assert result["name"] == "Acme Studio" and result["is_active"] is False
     assert (result["subdomain"], result["theme"]) == ("acme", "brut")
+    assert result["subdomain_editable"] is False
     assert (result["title"], result["subtitle"], result["copyright"]) == (
         "Acme",
         None,

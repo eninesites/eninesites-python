@@ -178,7 +178,7 @@ def parser() -> argparse.ArgumentParser:
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_get.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
@@ -203,7 +203,7 @@ def parser() -> argparse.ArgumentParser:
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_detach.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
@@ -227,7 +227,7 @@ def parser() -> argparse.ArgumentParser:
         "--id",
         dest="id_",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

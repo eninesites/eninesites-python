@@ -9,8 +9,9 @@ it records the site later commands use when ``--domain`` is not given.
 """
 
 # A verb's signature is its lexicon params, one keyword per flag, so the count is the
-# lexicon's to decide; pylint's argument cap does not apply to these functions.
-# pylint: disable=too-many-arguments
+# lexicon's to decide; pylint's argument and local-variable caps (each flag is a local) do
+# not apply to these functions.
+# pylint: disable=too-many-arguments,too-many-locals
 
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from eninesites.lib.client import config, credentials
 from eninesites.lib.client.http import connect, filename_from
 from eninesites.lib.client.records import (
     boolean,
+    integer,
     json_file,
     merged,
     rows,
@@ -59,6 +61,12 @@ def create_site(
     domain: str | None = None,
     email: str | None = None,
     phone: str | None = None,
+    street: str | None = None,
+    city: str | None = None,
+    region: str | None = None,
+    postal_code: str | None = None,
+    country: str | None = None,
+    template: str | None = None,
     theme: str | None = None,
     plan: Path | None = None,
     api_key: str | None = None,
@@ -71,9 +79,9 @@ def create_site(
 
     ``--domain`` is the NEW site's domain; without it the server makes one up, on any plan,
     and returns it. ``--data`` carries any other body field (``config``, ``colors``,
-    ``content``, ``template``); the named flags override it. ``template`` is a starter
-    content file (e.g. ``agency``), not a theme, and with it the server reads only
-    ``domain`` and ``name``.
+    ``content``); the named flags override it. ``--template`` is a starter content file
+    (e.g. ``agency``), not a theme, and with it the server reads only ``domain`` and
+    ``name``. The address flags make ``address``, a schema.org PostalAddress.
     """
     body = merged(
         data,
@@ -83,6 +91,8 @@ def create_site(
         phone=phone,
         plan=str(plan) if plan else None,
         subdomain=subdomain,
+        template=template,
+        address=_address(street, city, region, postal_code, country),
     )
     if theme:
         site_config = body.setdefault("config", {})
@@ -250,19 +260,53 @@ def configure_site(
     colors_body: str | None = None,
     name: str | None = None,
     active: str | None = None,
+    logo: str | None = None,
+    favicon: str | None = None,
+    hero_image: str | None = None,
+    social_links: str | None = None,
+    cta: str | None = None,
+    colors_primary_text: str | None = None,
+    colors_secondary_text: str | None = None,
+    colors_accent_text: str | None = None,
+    colors_body_text: str | None = None,
+    colors_dark_primary: str | None = None,
+    colors_dark_secondary: str | None = None,
+    colors_dark_accent: str | None = None,
+    colors_dark_body: str | None = None,
+    colors_dark_primary_text: str | None = None,
+    colors_dark_secondary_text: str | None = None,
+    colors_dark_accent_text: str | None = None,
+    colors_dark_body_text: str | None = None,
+    heading_font: str | None = None,
+    body_font: str | None = None,
+    heading_weight: str | None = None,
+    corner_radius: str | None = None,
+    shadow: str | None = None,
+    section_padding: str | None = None,
+    heading_letter_spacing: str | None = None,
+    custom_css: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+    subdomain: str | None = None,
+    street: str | None = None,
+    city: str | None = None,
+    region: str | None = None,
+    postal_code: str | None = None,
+    country: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
     project_name: str | None = None,
     path: Path | None = None,
     dry_run: bool = False,
 ) -> ConfigureSite | PlannedRequest:
-    """Update theme, config, colors, name and online state: ``POST .../configure/``.
+    """Update theme, config, colors, design, CSS and site details: ``POST .../configure/``.
 
     ``--path`` is a JSON file holding an object in the endpoint's own shape (``theme``,
-    ``config``, ``colors``, ``design``, ``style``, ``site``); the flags are laid over it.
-    ``--name`` renames the site (``site.name``) and ``--active false`` takes it offline
-    (``site.is_active``) without deleting it; the server refuses the switch (403) to an
-    editor and on the free plan.
+    ``config``, ``colors``, ``design``, ``style``, ``site``); the flags are laid over it,
+    and the address flags over its ``site.address``. ``--name`` renames the site
+    (``site.name``) and ``--active false`` takes it offline (``site.is_active``) without
+    deleting it; the server refuses the switch (403) to an editor and on the free plan.
+    ``config.footer`` (any JSON) is set only through ``--path``.
     """
     body: dict[str, object] = {}
     if path is not None:
@@ -273,7 +317,18 @@ def configure_site(
         body = loaded
     if theme:
         body["theme"] = theme
-    _section(body, "config", title=title, subtitle=subtitle, copyright=copyright_)
+    _section(
+        body,
+        "config",
+        title=title,
+        subtitle=subtitle,
+        copyright=copyright_,
+        logo=integer(logo, "--logo"),
+        favicon=integer(favicon, "--favicon"),
+        hero_image=integer(hero_image, "--hero-image"),
+        social_links=_ids(social_links, "--social-links"),
+        cta=_buttons(cta),
+    )
     _section(
         body,
         "colors",
@@ -281,8 +336,41 @@ def configure_site(
         bg_secondary=colors_secondary,
         bg_accent=colors_accent,
         bg_body=colors_body,
+        fg_primary=colors_primary_text,
+        fg_secondary=colors_secondary_text,
+        fg_accent=colors_accent_text,
+        fg_body=colors_body_text,
+        dark_bg_primary=colors_dark_primary,
+        dark_bg_secondary=colors_dark_secondary,
+        dark_bg_accent=colors_dark_accent,
+        dark_bg_body=colors_dark_body,
+        dark_fg_primary=colors_dark_primary_text,
+        dark_fg_secondary=colors_dark_secondary_text,
+        dark_fg_accent=colors_dark_accent_text,
+        dark_fg_body=colors_dark_body_text,
     )
-    _section(body, "site", name=name, is_active=boolean(active, "--active"))
+    _section(
+        body,
+        "design",
+        font_heading=heading_font,
+        font_body=body_font,
+        heading_weight=heading_weight,
+        radius=corner_radius,
+        shadow=shadow,
+        section_pad=section_padding,
+        tracking_heading=heading_letter_spacing,
+    )
+    _section(body, "style", custom_css=custom_css)
+    _section(
+        body,
+        "site",
+        name=name,
+        is_active=boolean(active, "--active"),
+        email=email,
+        phone=phone,
+        subdomain=subdomain,
+        address=_address(street, city, region, postal_code, country),
+    )
     if not body:
         raise ApiError("site configure: no configuration fields provided")
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
@@ -294,15 +382,69 @@ def configure_site(
     }
 
 
-def _section(body: dict[str, object], key: str, **fields: str | bool | None) -> None:
-    """Lay the given flags into one object of the request body, creating it if needed."""
+def _section(body: dict[str, object], key: str, **fields: object) -> None:
+    """Lay the given flags into one object of the request body, creating it if needed.
+
+    A flag whose value is an object (the address) is laid over the object already there.
+    """
     given = {k: v for k, v in fields.items() if v is not None}
     if not given:
         return
     section = body.setdefault(key, {})
     if not isinstance(section, dict):
         raise ApiError(f"--path: '{key}' must be a JSON object")
-    section.update(given)
+    for field, value in given.items():
+        held = section.get(field)
+        if isinstance(value, dict) and isinstance(held, dict):
+            section[field] = {**held, **value}
+        else:
+            section[field] = value
+
+
+def _address(
+    street: str | None,
+    city: str | None,
+    region: str | None,
+    postal_code: str | None,
+    country: str | None,
+) -> dict[str, str] | None:
+    """The address flags as a schema.org PostalAddress; empty text clears a line."""
+    lines = {
+        "streetAddress": street,
+        "addressLocality": city,
+        "addressRegion": region,
+        "postalCode": postal_code,
+        "addressCountry": country,
+    }
+    given = {k: v for k, v in lines.items() if v is not None}
+    return given or None
+
+
+def _ids(value: str | None, flag: str) -> list[int] | None:
+    """Comma-separated ids, in order; empty text is the empty list."""
+    if value is None:
+        return None
+    ids: list[int] = []
+    for part in value.split(","):
+        number = integer(part.strip() or None, flag)
+        if number is not None:
+            ids.append(number)
+    return ids
+
+
+def _buttons(value: str | None) -> list[dict[str, str]] | None:
+    """``--cta`` as the server's list of ``{label, action}``; empty text is no buttons."""
+    if value is None:
+        return None
+    buttons: list[dict[str, str]] = []
+    for item in (part.strip() for part in value.split(",")):
+        if not item:
+            continue
+        label, sep, action = item.partition("=")
+        if not sep or not label.strip() or not action.strip():
+            raise ApiError(f"--cta {item!r}: expected label=action")
+        buttons.append({"label": label.strip(), "action": action.strip()})
+    return buttons
 
 
 @writes
@@ -386,6 +528,7 @@ def get_site(
         "name": str(site.get("name") or ""),
         "is_active": site.get("is_active") is not False,
         "subdomain": _text(site.get("subdomain")),
+        "subdomain_editable": _flag(site.get("subdomain_editable")),
         "theme": _text(data.get("theme")),
         "title": _text(headings.get("title")),
         "subtitle": _text(headings.get("subtitle")),
@@ -403,6 +546,11 @@ def get_site(
 def _object(value: object) -> JsonObject | None:
     """A JSON object the server sent, or None for null or anything else."""
     return value if isinstance(value, dict) else None
+
+
+def _flag(value: object) -> bool | None:
+    """A yes/no field the server sent, or None when it sent none."""
+    return value if isinstance(value, bool) else None
 
 
 def _text(value: object) -> str | None:

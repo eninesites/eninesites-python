@@ -6,7 +6,7 @@ type: string
 required: true
 defined: false
 position: []
-summary: "Entry id, from the matching list command"
+summary: "Entry id, from the matching list or get command"
 pnode: [README.md]
 bearing: contract
 ---

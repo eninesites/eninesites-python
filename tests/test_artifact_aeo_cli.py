@@ -15,6 +15,8 @@ from conftest import FakeServer
 
 from eninesites.artifact.aeo import __main__ as cli
 from eninesites.artifact.aeo import api
+from eninesites.artifact.aeo.lib.results import AeoRow
+from eninesites.errors import ApiError
 
 # One real call per verb, for the test that checks each result against its type.
 SAMPLES: dict[str, dict[str, Any]] = {
@@ -56,3 +58,64 @@ def test_artifact_aeo_verbs_send_the_documented_request(
     method, path = ROUTES[verb]
     sent = server.calls[0]
     assert (sent.method, sent.path) == (method, path)
+
+
+AEO = "/api/v1/site/example.com/artifacts/services/aeo/"
+FAQS = {
+    "faqs": [
+        {"id": 1, "question": "Open Sundays?", "answer": "No."},
+        {"id": 2, "question": "Parking?", "answer": "Yes."},
+    ]
+}
+
+
+def test_create_adds_one_faq_and_keeps_the_others(server: FakeServer) -> None:
+    server.add("GET", AEO, FAQS)
+    api.create_aeo(slug="services", question=" Wifi? ", answer="Free.")
+    assert server.last.method == "POST"
+    assert server.last.json() == {
+        "faqs": [*FAQS["faqs"], {"question": "Wifi?", "answer": "Free."}]
+    }
+
+
+def test_update_changes_one_faq_by_id(server: FakeServer) -> None:
+    server.add("GET", AEO, FAQS)
+    api.update_aeo(slug="services", id_="2", answer="Only on weekdays.")
+    assert server.last.method == "PATCH"
+    assert server.last.json() == {
+        "faqs": [
+            FAQS["faqs"][0],
+            {"id": 2, "question": "Parking?", "answer": "Only on weekdays."},
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("verb", "given", "why"),
+    [
+        ("create", {"question": "Wifi?"}, "--answer is required"),
+        ("create", {}, "nothing to add; pass --question and --answer, or --data"),
+        ("update", {"answer": "No."}, "--id is required"),
+        ("update", {"id_": "2"}, "pass --question or --answer to change FAQ 2"),
+        ("update", {}, "nothing to update; pass --id with --question or --answer"),
+    ],
+)
+def test_faq_flags_refuse_an_incomplete_request(
+    verb: str, given: dict[str, str], why: str, server: FakeServer
+) -> None:
+    with pytest.raises(ApiError, match=why):
+        api.VERBS[verb](slug="services", **given)
+    assert not server.calls
+
+
+def test_update_names_an_faq_the_artifact_does_not_have(server: FakeServer) -> None:
+    server.add("GET", AEO, FAQS)
+    with pytest.raises(ApiError, match="services has no FAQ 9"):
+        api.update_aeo(slug="services", id_="9", question="Gone?")
+    assert [c.method for c in server.calls] == ["GET"]
+
+
+def test_get_returns_the_faqs_and_nothing_else(server: FakeServer) -> None:
+    server.add("GET", AEO, FAQS)
+    assert api.get_aeo(slug="services")["aeo"] == FAQS
+    assert set(AeoRow.__annotations__) == {"faqs"}

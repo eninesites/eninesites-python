@@ -56,3 +56,15 @@ def test_media_verbs_send_the_documented_request(verb: str, server: FakeServer) 
     method, path = ROUTES[verb]
     sent = server.calls[0]
     assert (sent.method, sent.path) == (method, path)
+
+
+def test_list_sends_only_the_filters_given(server: FakeServer) -> None:
+    api.list_media(search="logo", file_type="image,document", ext=".png,.svg")
+    sent = server.calls[0].query
+    assert (sent["q"], sent["file_type"], sent["ext"]) == (
+        ["logo"],
+        ["image,document"],
+        [".png,.svg"],
+    )
+    api.list_media()
+    assert not {"q", "file_type", "ext"} & set(server.last.query)

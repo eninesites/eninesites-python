@@ -41,6 +41,9 @@ def _print_commands() -> None:
 
 def _cmd_list(args: argparse.Namespace) -> int:
     result = api.list_media(
+        search=args.search,
+        file_type=args.file_type,
+        ext=args.ext,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -119,6 +122,14 @@ def parser() -> argparse.ArgumentParser:
     sub = p.verbs(subcommands(), dest="phase")
 
     p_list = sub.add_parser("list")
+    p_list.add_argument("--search", help="Only files whose name contains this text")
+    p_list.add_argument(
+        "--file-type",
+        help="Only these kinds of file, comma-separated: image, video, audio, document",
+    )
+    p_list.add_argument(
+        "--ext", help="Only these extensions, comma-separated, e.g. .png,.ico"
+    )
     p_list.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )

@@ -12,38 +12,33 @@ from eninesites.lib.renderer import text
 
 from ..results import AeoRow, CreateAeo, DeleteAeo, GetAeo, UpdateAeo
 
-FIELDS = ("who", "what", "when_info", "where_info", "why", "how", "extra_data")
 
-
-def _aeo(aeo: AeoRow) -> None:
-    text.record(aeo, FIELDS)
+def _faqs(slug: str, aeo: AeoRow) -> None:
     faqs = aeo.get("faqs") or []
-    if faqs:
-        text.line("")
-        text.table(faqs, ["id", "question", "answer"])
+    if not faqs:
+        text.line(f"{slug} has no FAQs")
+        return
+    text.table(faqs, ["id", "question", "answer"])
 
 
 def print_get(result: GetAeo) -> None:
-    """``artifact aeo get`` as text."""
-    if result["aeo"] is None:
-        text.line(f"{result['slug']} has no AEO data")
-        return
-    _aeo(result["aeo"])
+    """``artifact aeo get`` as text: one row per FAQ."""
+    _faqs(result["slug"], result["aeo"])
 
 
 def print_create(result: CreateAeo) -> None:
-    """``artifact aeo create`` as text."""
-    _aeo(result["aeo"])
+    """``artifact aeo create`` as text: the FAQs now on the artifact."""
+    _faqs(result["slug"], result["aeo"])
 
 
 def print_update(result: UpdateAeo) -> None:
-    """``artifact aeo update`` as text."""
-    _aeo(result["aeo"])
+    """``artifact aeo update`` as text: the FAQs now on the artifact."""
+    _faqs(result["slug"], result["aeo"])
 
 
 def print_delete(result: DeleteAeo) -> None:
     """``artifact aeo delete`` as text."""
-    text.line(f"Deleted the AEO data of {result['slug']}")
+    text.line(f"Deleted the FAQs of {result['slug']}")
 
 
 def error(message: str) -> None:

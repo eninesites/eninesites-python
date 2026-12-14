@@ -53,6 +53,8 @@ def _cmd_get(args: argparse.Namespace) -> int:
 def _cmd_create(args: argparse.Namespace) -> int:
     result = api.create_aeo(
         slug=args.slug,
+        question=args.question,
+        answer=args.answer,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -66,6 +68,9 @@ def _cmd_create(args: argparse.Namespace) -> int:
 def _cmd_update(args: argparse.Namespace) -> int:
     result = api.update_aeo(
         slug=args.slug,
+        id_=args.id_,
+        question=args.question,
+        answer=args.answer,
         domain=args.domain,
         api_key=args.api_key,
         base_url=args.base_url,
@@ -91,10 +96,10 @@ def _cmd_delete(args: argparse.Namespace) -> int:
 def subcommands() -> list[tuple[str, str]]:
     """One (verb, summary) per verb: the one home of each verb's help text."""
     return [
-        ("get", "Read ArtifactXEOData + nested FAQ"),
-        ("create", "Upsert ArtifactXEOData (with optional inline FAQ sync)"),
-        ("update", "Partial update of ArtifactXEOData"),
-        ("delete", "Delete ArtifactXEOData"),
+        ("get", "Show the artifact's FAQs"),
+        ("create", "Add one FAQ (--question, --answer), or set the list from --data"),
+        ("update", "Change one FAQ (--id), or set the list from --data"),
+        ("delete", "Delete every FAQ on the artifact"),
     ]
 
 
@@ -131,6 +136,8 @@ def parser() -> argparse.ArgumentParser:
         required=True,
         help="Artifact name or slug; for media and tags, their slug",
     )
+    p_create.add_argument("--question", help="FAQ question")
+    p_create.add_argument("--answer", help="FAQ answer")
     p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
@@ -152,6 +159,14 @@ def parser() -> argparse.ArgumentParser:
         required=True,
         help="Artifact name or slug; for media and tags, their slug",
     )
+    p_update.add_argument(
+        "--id",
+        dest="id_",
+        metavar="ID",
+        help="Entry id, from the matching list or get command",
+    )
+    p_update.add_argument("--question", help="FAQ question")
+    p_update.add_argument("--answer", help="FAQ answer")
     p_update.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )

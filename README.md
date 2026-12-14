@@ -122,8 +122,8 @@ python -m eninesites.site list --project-name dev
 ```
 
 Write commands that take fields the flags do not name accept `--data`, a JSON file holding
-those fields (`-` reads it from stdin), for example
-`echo '{"card_template": "card"}' | python -m eninesites.artifact.design update --slug services --data -`.
+those fields (`-` reads it from stdin), for example a whole FAQ list:
+`echo '{"faqs": [{"question": "Open Sundays?", "answer": "No."}]}' | python -m eninesites.artifact.aeo create --slug services --data -`.
 Commands that send a file (`site load`, `site restore`, `site configure`,
 `theme custom import`) take it as `--path <file>`.
 

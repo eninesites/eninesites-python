@@ -1,9 +1,10 @@
 """Every writable field the API takes as a plain value has a named flag.
 
 Each row runs one write verb with all of its field flags set and checks the request body:
-the flag's value arrives under the API's field name, as the type the API declares. A field
-that is a list or a nested object (FAQs, a whole-site import, site config) stays in
-``--data``. The table is written from the API's request schemas, not read from the CLI.
+the flag's value arrives under the API's field name, as the type the API declares, nested
+where the API nests it. A field that is free-form JSON (``config.footer``, a whole-site
+import, a whole FAQ list) stays in ``--data`` or ``--path``. The table is written from the
+API's request schemas, not read from the CLI.
 """
 
 from __future__ import annotations
@@ -82,6 +83,72 @@ REDIRECT_FLAGS = ["--site-path", "academy", "--target", "https://academy.example
 REDIRECT_BODY = {"path": "academy", "target": "https://academy.example.com"}
 MAP_FLAGS = ["--artifact-id", "42", "--order", "1"]
 MAP_BODY = {"artifact_b": 42, "order": 1}
+CONFIGURE_FLAGS = [
+    "--logo", "11", "--favicon", "12", "--hero-image", "0",
+    "--social-links", "3, 5,8", "--cta", "Get a quote=/contact?from=home, Call=tel:+911",
+    "--colors-primary-text", "#000001", "--colors-secondary-text", "#000002",
+    "--colors-accent-text", "#000003", "--colors-body-text", "#000004",
+    "--colors-dark-primary", "#100001", "--colors-dark-secondary", "#100002",
+    "--colors-dark-accent", "#100003", "--colors-dark-body", "#100004",
+    "--colors-dark-primary-text", "#200001", "--colors-dark-secondary-text", "#200002",
+    "--colors-dark-accent-text", "#200003", "--colors-dark-body-text", "#200004",
+    "--heading-font", "Inter, sans-serif", "--body-font", "Lora, serif",
+    "--heading-weight", "700", "--corner-radius", "0.5rem",
+    "--shadow", "0 2px 8px rgba(0,0,0,.1)", "--section-padding", "4rem",
+    "--heading-letter-spacing", "-0.02em", "--custom-css", ".hero{color:red}",
+    "--email", "hi@acme.example", "--phone", "+91 20 1234", "--subdomain", "acme",
+    "--street", "1 Main St", "--city", "Pune", "--region", "MH",
+    "--postal-code", "411001", "--country", "IN",
+]  # fmt: skip
+ADDRESS = {
+    "streetAddress": "1 Main St",
+    "addressLocality": "Pune",
+    "addressRegion": "MH",
+    "postalCode": "411001",
+    "addressCountry": "IN",
+}
+CONFIGURE_BODY = {
+    "config": {
+        "logo": 11,
+        "favicon": 12,
+        "hero_image": 0,
+        "social_links": [3, 5, 8],
+        "cta": [
+            {"label": "Get a quote", "action": "/contact?from=home"},
+            {"label": "Call", "action": "tel:+911"},
+        ],
+    },
+    "colors": {
+        "fg_primary": "#000001",
+        "fg_secondary": "#000002",
+        "fg_accent": "#000003",
+        "fg_body": "#000004",
+        "dark_bg_primary": "#100001",
+        "dark_bg_secondary": "#100002",
+        "dark_bg_accent": "#100003",
+        "dark_bg_body": "#100004",
+        "dark_fg_primary": "#200001",
+        "dark_fg_secondary": "#200002",
+        "dark_fg_accent": "#200003",
+        "dark_fg_body": "#200004",
+    },
+    "design": {
+        "font_heading": "Inter, sans-serif",
+        "font_body": "Lora, serif",
+        "heading_weight": "700",
+        "radius": "0.5rem",
+        "shadow": "0 2px 8px rgba(0,0,0,.1)",
+        "section_pad": "4rem",
+        "tracking_heading": "-0.02em",
+    },
+    "style": {"custom_css": ".hero{color:red}"},
+    "site": {
+        "email": "hi@acme.example",
+        "phone": "+91 20 1234",
+        "subdomain": "acme",
+        "address": ADDRESS,
+    },
+}
 
 # (node, argv, the fields the request body must carry)
 CASES: list[tuple[str, list[str], dict[str, Any]]] = [
@@ -143,6 +210,21 @@ CASES: list[tuple[str, list[str], dict[str, Any]]] = [
         "site",
         ["create", "--name", "Acme", "--subdomain", "acme"],
         {"subdomain": "acme"},
+    ),
+    ("site", ["configure", *CONFIGURE_FLAGS], CONFIGURE_BODY),
+    (
+        "site",
+        [
+            "create", "--name", "Acme", "--template", "agency",
+            "--street", "1 Main St", "--city", "Pune", "--region", "MH",
+            "--postal-code", "411001", "--country", "IN",
+        ],
+        {"template": "agency", "address": ADDRESS},
+    ),  # fmt: skip
+    (
+        "artifact.map",
+        ["update", "--slug", "svc", "--id", "3", "--source-artifact-id", "9"],
+        {"artifact_a": 9},
     ),
 ]
 

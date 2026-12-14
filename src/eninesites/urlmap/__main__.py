@@ -175,7 +175,7 @@ def parser() -> argparse.ArgumentParser:
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_get.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
@@ -195,7 +195,7 @@ def parser() -> argparse.ArgumentParser:
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_update.add_argument(
         "--site-path", help="Path on your site, e.g. academy or services/web"
@@ -233,7 +233,7 @@ def parser() -> argparse.ArgumentParser:
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_delete.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

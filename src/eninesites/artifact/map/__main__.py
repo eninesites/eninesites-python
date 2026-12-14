@@ -82,6 +82,7 @@ def _cmd_update(args: argparse.Namespace) -> int:
         slug=args.slug,
         id_=args.id_,
         artifact_id=args.artifact_id,
+        source_artifact_id=args.source_artifact_id,
         order=args.order,
         domain=args.domain,
         api_key=args.api_key,
@@ -197,7 +198,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_get.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
@@ -222,11 +223,15 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_update.add_argument(
         "--artifact-id",
         help="The artifact to link to, by its id from artifact map candidates",
+    )
+    p_update.add_argument(
+        "--source-artifact-id",
+        help="The artifact the cross-reference starts from, by id (moves it there)",
     )
     p_update.add_argument("--order", help="Position among its siblings, 0 or more")
     p_update.add_argument(
@@ -255,7 +260,7 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         dest="id_",
         metavar="ID",
         required=True,
-        help="Entry id, from the matching list command",
+        help="Entry id, from the matching list or get command",
     )
     p_delete.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"

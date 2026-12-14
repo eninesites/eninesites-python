@@ -46,6 +46,12 @@ def _cmd_create(args: argparse.Namespace) -> int:
         domain=args.domain,
         email=args.email,
         phone=args.phone,
+        street=args.street,
+        city=args.city,
+        region=args.region,
+        postal_code=args.postal_code,
+        country=args.country,
+        template=args.template,
         theme=args.theme,
         plan=args.plan,
         api_key=args.api_key,
@@ -127,6 +133,39 @@ def _cmd_configure(args: argparse.Namespace) -> int:
         colors_body=args.colors_body,
         name=args.name,
         active=args.active,
+        logo=args.logo,
+        favicon=args.favicon,
+        hero_image=args.hero_image,
+        social_links=args.social_links,
+        cta=args.cta,
+        colors_primary_text=args.colors_primary_text,
+        colors_secondary_text=args.colors_secondary_text,
+        colors_accent_text=args.colors_accent_text,
+        colors_body_text=args.colors_body_text,
+        colors_dark_primary=args.colors_dark_primary,
+        colors_dark_secondary=args.colors_dark_secondary,
+        colors_dark_accent=args.colors_dark_accent,
+        colors_dark_body=args.colors_dark_body,
+        colors_dark_primary_text=args.colors_dark_primary_text,
+        colors_dark_secondary_text=args.colors_dark_secondary_text,
+        colors_dark_accent_text=args.colors_dark_accent_text,
+        colors_dark_body_text=args.colors_dark_body_text,
+        heading_font=args.heading_font,
+        body_font=args.body_font,
+        heading_weight=args.heading_weight,
+        corner_radius=args.corner_radius,
+        shadow=args.shadow,
+        section_padding=args.section_padding,
+        heading_letter_spacing=args.heading_letter_spacing,
+        custom_css=args.custom_css,
+        email=args.email,
+        phone=args.phone,
+        subdomain=args.subdomain,
+        street=args.street,
+        city=args.city,
+        region=args.region,
+        postal_code=args.postal_code,
+        country=args.country,
         api_key=args.api_key,
         base_url=args.base_url,
         project_name=args.project_name,
@@ -204,12 +243,26 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
     p_create.add_argument(
         "--name", help="Name of the site, theme, artifact, tag or URL"
     )
-    p_create.add_argument("--subdomain", help="Subdomain for the new site")
+    p_create.add_argument("--subdomain", help="Subdomain for your site")
     p_create.add_argument(
         "--domain", help="Your site's domain (overrides the one set by site select)"
     )
     p_create.add_argument("--email", help="Contact email for your site")
     p_create.add_argument("--phone", help="Contact phone for your site")
+    p_create.add_argument("--street", help="Street address for your site")
+    p_create.add_argument("--city", help="City for your site's address")
+    p_create.add_argument("--region", help="State or region for your site's address")
+    p_create.add_argument(
+        "--postal-code", help="Postal or ZIP code for your site's address"
+    )
+    p_create.add_argument("--country", help="Country for your site's address")
+    p_create.add_argument(
+        "--template",
+        help=(
+            "Starter content to build the site from"
+            " (e.g. agency, company, designer, student); not a theme"
+        ),
+    )
     p_create.add_argument(
         "--theme", help="Theme for your site, by name from theme list"
     )
@@ -338,6 +391,92 @@ def parser() -> argparse.ArgumentParser:  # pylint: disable=too-many-statements
         "--active",
         help="Put your site online (true) or take it offline (false); not on the free plan",
     )
+    p_configure.add_argument(
+        "--logo", help="Media id for the site's logo, from media list; 0 removes it"
+    )
+    p_configure.add_argument(
+        "--favicon",
+        help="Media id for the site's favicon, from media list; 0 removes it",
+    )
+    p_configure.add_argument(
+        "--hero-image",
+        help="Media id for the homepage hero image, from media list; 0 removes it",
+    )
+    p_configure.add_argument(
+        "--social-links",
+        help='Social link ids from url list, comma-separated, in order ("" removes them)',
+    )
+    p_configure.add_argument(
+        "--cta",
+        help='Homepage buttons as label=action, comma-separated ("" removes them)',
+    )
+    p_configure.add_argument(
+        "--colors-primary-text", help="Text color on the primary background"
+    )
+    p_configure.add_argument(
+        "--colors-secondary-text", help="Text color on the secondary background"
+    )
+    p_configure.add_argument(
+        "--colors-accent-text", help="Text color on the accent background"
+    )
+    p_configure.add_argument("--colors-body-text", help="Page text color")
+    p_configure.add_argument(
+        "--colors-dark-primary", help="Primary background color in dark mode"
+    )
+    p_configure.add_argument(
+        "--colors-dark-secondary", help="Secondary background color in dark mode"
+    )
+    p_configure.add_argument(
+        "--colors-dark-accent", help="Accent background color in dark mode"
+    )
+    p_configure.add_argument(
+        "--colors-dark-body", help="Page background color in dark mode"
+    )
+    p_configure.add_argument(
+        "--colors-dark-primary-text",
+        help="Text color on the primary background in dark mode",
+    )
+    p_configure.add_argument(
+        "--colors-dark-secondary-text",
+        help="Text color on the secondary background in dark mode",
+    )
+    p_configure.add_argument(
+        "--colors-dark-accent-text",
+        help="Text color on the accent background in dark mode",
+    )
+    p_configure.add_argument(
+        "--colors-dark-body-text", help="Page text color in dark mode"
+    )
+    p_configure.add_argument(
+        "--heading-font", help='Font for headings, e.g. "Inter, sans-serif"'
+    )
+    p_configure.add_argument(
+        "--body-font", help='Font for body text, e.g. "Inter, sans-serif"'
+    )
+    p_configure.add_argument("--heading-weight", help="Heading font weight, e.g. 700")
+    p_configure.add_argument("--corner-radius", help="Corner radius, e.g. 0.5rem")
+    p_configure.add_argument(
+        "--shadow", help='Card shadow, e.g. "0 2px 8px rgba(0,0,0,.1)"'
+    )
+    p_configure.add_argument(
+        "--section-padding", help="Space around page sections, e.g. 4rem"
+    )
+    p_configure.add_argument(
+        "--heading-letter-spacing", help="Heading letter spacing, e.g. -0.02em"
+    )
+    p_configure.add_argument(
+        "--custom-css", help='Custom CSS for your site, as text ("" removes it)'
+    )
+    p_configure.add_argument("--email", help="Contact email for your site")
+    p_configure.add_argument("--phone", help="Contact phone for your site")
+    p_configure.add_argument("--subdomain", help="Subdomain for your site")
+    p_configure.add_argument("--street", help="Street address for your site")
+    p_configure.add_argument("--city", help="City for your site's address")
+    p_configure.add_argument("--region", help="State or region for your site's address")
+    p_configure.add_argument(
+        "--postal-code", help="Postal or ZIP code for your site's address"
+    )
+    p_configure.add_argument("--country", help="Country for your site's address")
     p_configure.add_argument(
         "--api-key", help="Your API key (overrides the stored one)"
     )

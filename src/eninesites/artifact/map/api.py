@@ -117,6 +117,7 @@ def update_map(
     slug: str | None = None,
     id_: str | None = None,
     artifact_id: str | None = None,
+    source_artifact_id: str | None = None,
     order: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
@@ -129,11 +130,13 @@ def update_map(
     body = merged(
         data,
         artifact_b=integer(artifact_id, "--artifact-id"),
+        artifact_a=integer(source_artifact_id, "--source-artifact-id"),
         order=integer(order, "--order"),
     )
     if not body:
         raise ApiError(
-            "artifact map update: nothing to update; pass --artifact-id, --order or --data"
+            "artifact map update: nothing to update; pass --artifact-id,"
+            " --source-artifact-id, --order or --data"
         )
     client = connect(api_key, base_url, project_name, domain, dry_run=dry_run)
     path = client.site_path(

@@ -38,14 +38,19 @@ SLUG = "the media item's slug, from `media list`"
 
 def list_media(
     *,
+    search: str | None = None,
+    file_type: str | None = None,
+    ext: str | None = None,
     domain: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
     project_name: str | None = None,
 ) -> ListMedia:
-    """The site's media library: ``GET .../media/`` (all pages)."""
+    """The site's media library: ``GET .../media/`` (all pages), filtered as asked."""
     client = connect(api_key, base_url, project_name, domain)
-    found = rows(client.list_all(client.site_path("media")), MediaRow)
+    wanted = {"q": search, "file_type": file_type, "ext": ext}
+    query: dict[str, str | int] = {k: v for k, v in wanted.items() if v}
+    found = rows(client.list_all(client.site_path("media"), query), MediaRow)
     return {"count": len(found), "results": found}
 
 

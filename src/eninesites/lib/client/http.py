@@ -14,9 +14,11 @@ status, the server's ``code`` and its ``detail``, and which carries the same fac
 ``code`` gets the client's own (``errors.CLIENT_CODES``). The key never appears in a message.
 
 In dry-run mode (``connect(..., dry_run=True)``) a GET is still sent, because a write often
-resolves something first, and the first other request is not sent: ``Client.request``
-raises ``dryrun.Planned`` carrying it, which the api function's ``dryrun.writes`` turns into
-its result.
+resolves something first. The first other request is sent with ``?dry_run=true`` when the
+server's spec offers that for it and it is not an upload, so the server checks it and saves
+nothing; otherwise it is not sent. Either way ``Client.request`` then raises
+``dryrun.Planned`` carrying it, which the api function's ``dryrun.writes`` turns into its
+result (``lib/dryrun.py`` says what the record holds).
 
 A browser login's access token lasts ten hours. When the server refuses it with 401,
 ``Client.request`` asks ``oauth.renew`` for a working one and resends the request once: a 401
@@ -192,6 +194,8 @@ class Client:
         self.settings = settings
         self.dry_run = dry_run
         self._key = credentials.require_key(settings)
+        self._spec: Any = None
+        self._spec_read = False
 
     def site_path(self, *parts: str | int) -> str:
         """``/api/v1/site/<site>/<parts...>/`` for the resolved site."""
@@ -210,17 +214,22 @@ class Client:
     ) -> Reply:
         """Send one request; return the reply when it succeeded, else raise ``ApiError``.
 
-        In dry-run mode anything but a GET is not sent: ``dryrun.Planned`` is raised instead.
+        In dry-run mode anything but a GET raises ``dryrun.Planned`` instead of returning: sent
+        with ``?dry_run=true`` when the server offers that for it (its refusal is raised as
+        usual), and not sent at all otherwise.
         """
-        if self.dry_run and method != "GET":
-            raise dryrun.Planned(
-                method,
-                path,
-                query=query,
-                body=body,
-                files=[str(f) for f in files] if files is not None else None,
-                form=form,
-            )
+        dry = self.dry_run and method != "GET"
+        shown: dict[str, Any] = {
+            "query": query,
+            "body": body,
+            "files": [str(f) for f in files] if files is not None else None,
+            "form": form,
+        }
+        if dry:
+            reason = self._unchecked(method, path, files)
+            if reason:
+                raise dryrun.Planned(method, path, **shown, reason=reason)
+            query = {**(query or {}), "dry_run": "true"}
         url = self.settings.base_url + path
         if query:
             url += "?" + urlencode(query)
@@ -230,6 +239,41 @@ class Client:
             data, content_type = multipart(files, form or {})
         elif body is not None:
             data, content_type = json.dumps(body).encode("utf-8"), "application/json"
+        try:
+            reply = self._exchange(method, path, url, data, content_type)
+        except ApiError as exc:
+            if dry and exc.code == "dry_run_unsupported":
+                reason = dryrun.UNSUPPORTED
+                raise dryrun.Planned(method, path, **shown, reason=reason) from exc
+            raise
+        if dry:
+            answer = _decoded(reply)
+            raise dryrun.Planned(method, path, **shown, checked=True, answer=answer)
+        return reply
+
+    def _unchecked(
+        self, method: str, path: str, files: list[Path] | None
+    ) -> str | None:
+        """Why a dry run cannot have the server check this write; None when it can."""
+        if files is not None:
+            return dryrun.UPLOAD
+        if not self._spec_read:
+            self._spec_read = True
+            try:
+                self._spec = self.get(dryrun.SPEC_PATH)
+            except ApiError:
+                self._spec = None
+        return None if dryrun.offered(self._spec, method, path) else dryrun.NOT_OFFERED
+
+    def _exchange(
+        self,
+        method: str,
+        path: str,
+        url: str,
+        data: bytes | None,
+        content_type: str | None,
+    ) -> Reply:
+        """Send, renew a stale login once, wait out a rate limit; refuse a failure."""
         reply = self._send(method, url, data, content_type)
         if reply.status == 401 and self.settings.auth == "bearer" and not self.dry_run:
             self._key = oauth.renew(self.settings, self._key, transport)
@@ -317,6 +361,16 @@ class Client:
             method="GET",
             path=path,
         )
+
+
+def _decoded(reply: Reply) -> Any:
+    """A reply's body as JSON, its text when it is not JSON, or None when it is empty."""
+    if not reply.body.strip():
+        return None
+    try:
+        return json.loads(reply.body)
+    except (ValueError, UnicodeDecodeError):
+        return reply.body.decode("utf-8", errors="replace")
 
 
 def retry_after(reply: Reply) -> int | None:

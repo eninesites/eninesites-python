@@ -6,7 +6,7 @@ type: boolean
 required: false
 defined: false
 position: []
-summary: "Show what would be sent or written, and change nothing"
+summary: "Have the server check the change, and save nothing (uploads are only shown)"
 pnode: [README.md]
 bearing: contract
 ---

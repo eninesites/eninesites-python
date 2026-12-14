@@ -1,9 +1,11 @@
-"""``--dry-run`` on every write verb: the request it would send, returned and not sent.
+"""``--dry-run`` on every write verb: the write checked by the server, or shown unsent.
 
-Generic over ``surface.jsonl``: every row of ``"kind": "write"`` is run twice against the fake
-server, once with ``--dry-run`` (no request but a GET may go out, and the result is the
-planned request) and once for real (at most one request that is not a GET, which is what
-makes the one request a dry run records the whole of what the verb would change).
+Generic over ``surface.jsonl``: every row of ``"kind": "write"`` is run against the fake
+server for real (at most one request that is not a GET, which is what makes the one request
+a dry run records the whole of what the verb would change), with ``--dry-run`` against a
+server whose spec offers no dry run (nothing but GETs goes out, and the result is the
+planned request), and with ``--dry-run`` against one whose spec offers it (the one write
+goes out with ``?dry_run=true`` and the result carries the server's answer).
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from test_cli import _needed, _verbs
 
 import eninesites.__main__ as root
 import eninesites.site.__main__ as site
+import eninesites.tag.__main__ as tag
 from eninesites.lib import dryrun
 from eninesites.lib.client import config
 from eninesites.schema import conforms
@@ -186,7 +189,10 @@ def test_unassign_under_dry_run_plans_the_put(server: FakeServer, run_cli: Run) 
     code, out, err = run_cli(node.main, [*argv, "--dry-run", "--json"])
     assert (code, err) == (0, ""), err
     assert json.loads(out)["method"] == "PUT"
-    assert [c.method for c in server.calls] == ["GET"]
+    assert [(c.method, c.path) for c in server.calls] == [
+        ("GET", path),
+        ("GET", "/api/v1/openapi.json"),
+    ]
 
 
 def test_done_passes_a_result_and_refuses_a_plan() -> None:
@@ -194,3 +200,153 @@ def test_done_passes_a_result_and_refuses_a_plan() -> None:
     with pytest.raises(TypeError, match="planned request"):
         dryrun.done(planned)
     assert dryrun.done({"domain": "example.com"}) == {"domain": "example.com"}
+
+
+#: Verbs whose dry run is decided before any request: a local file change, or a login.
+LOCAL = {"root.login", "root.logout", "site.select"}
+CHECKABLE = [r for r in WRITES if r["id"] not in LOCAL | set(NOTHING_TO_CHANGE)]
+TAGS = "/api/v1/site/example.com/tags/"
+#: The server's spec, where it publishes it and how it names its dry-run parameter.
+SPEC_PATH = "/api/v1/openapi.json"
+DRY_RUN = "#/components/parameters/dry_run"
+
+
+def offering(method: str, path: str) -> dict[str, Any]:
+    """A server spec that offers a dry run for exactly ``method path``."""
+    params = [{"$ref": DRY_RUN}]
+    return {"paths": {path: {method.lower(): {"parameters": params}}}}
+
+
+def refused(code: str, detail: str) -> dict[str, Any]:
+    """A problem-details body as the server writes it."""
+    return {
+        "type": "about:blank",
+        "title": "x",
+        "status": 400,
+        "code": code,
+        "detail": detail,
+    }
+
+
+@pytest.mark.parametrize("row", CHECKABLE, ids=[row["id"] for row in CHECKABLE])
+def test_a_dry_run_the_server_offers_is_sent_for_it_to_check(
+    row: dict[str, Any], server: FakeServer, run_cli: Run
+) -> None:
+    node, argv = command(row)
+    run_cli(node.main, [*argv, "--json"])
+    write = next(c for c in server.calls if c.method != "GET")
+    upload = write.headers.get("content-type", "").startswith("multipart/")
+    server.calls.clear()
+    server.add("GET", SPEC_PATH, offering(write.method, write.path))
+    server.add(write.method, write.path, {"answered": True})
+    code, out, err = run_cli(node.main, [*argv, "--dry-run", "--json"])
+    assert (code, err) == (0, ""), err
+    result = json.loads(out)
+    sent = [(c.method, c.path, c.query.get("dry_run")) for c in server.calls]
+    sent = [c for c in sent if c[0] != "GET"]
+    if upload:
+        assert sent == []
+        assert (result["checked"], result["reason"]) == (False, dryrun.UPLOAD)
+        return
+    assert sent == [(write.method, write.path, ["true"])]
+    assert (result["checked"], result["answer"]) == (True, {"answered": True})
+    assert "dry_run" not in (result["query"] or {})
+
+
+def test_a_write_the_server_refuses_fails_under_dry_run(
+    server: FakeServer, run_cli: Run
+) -> None:
+    server.add("GET", SPEC_PATH, offering("POST", TAGS))
+    server.add(
+        "POST",
+        TAGS,
+        refused("validation_error", "A tag with this name exists."),
+        status=400,
+        content_type="application/problem+json",
+    )
+    code, out, err = run_cli(
+        tag.main, ["create", "--name", "docs", "--dry-run", "--json"]
+    )
+    assert (code, out) == (2, "")
+    assert json.loads(err)["code"] == "validation_error"
+
+
+def test_a_write_the_server_cannot_dry_run_is_shown_unchecked(
+    server: FakeServer, run_cli: Run
+) -> None:
+    server.add("GET", SPEC_PATH, offering("POST", TAGS))
+    server.add(
+        "POST",
+        TAGS,
+        refused("dry_run_unsupported", "This write changes files on disk."),
+        status=400,
+        content_type="application/problem+json",
+    )
+    code, out, _ = run_cli(
+        tag.main, ["create", "--name", "docs", "--dry-run", "--json"]
+    )
+    result = json.loads(out)
+    assert code == 0
+    assert (result["checked"], result["reason"]) == (False, dryrun.UNSUPPORTED)
+
+
+def test_without_the_servers_spec_no_write_is_sent(
+    server: FakeServer, run_cli: Run
+) -> None:
+    server.add("GET", SPEC_PATH, None, status=404)
+    code, out, _ = run_cli(
+        tag.main, ["create", "--name", "docs", "--dry-run", "--json"]
+    )
+    result = json.loads(out)
+    assert code == 0
+    assert [c.method for c in server.calls] == ["GET"]
+    assert (result["checked"], result["reason"]) == (False, dryrun.NOT_OFFERED)
+
+
+def test_a_checked_dry_run_prints_the_servers_answer(
+    server: FakeServer, run_cli: Run
+) -> None:
+    server.add("GET", SPEC_PATH, offering("POST", TAGS))
+    server.add("POST", TAGS, {"slug": "docs"})
+    code, out, _ = run_cli(tag.main, ["create", "--name", "docs", "--dry-run"])
+    assert code == 0
+    assert out.startswith(f"checked: POST {TAGS}\n")
+    assert '"slug": "docs"' in out
+    assert out.rstrip().endswith("rolled it back; nothing was saved.")
+
+
+SPEC = {
+    "paths": {
+        "/api/v1/site/{site}/tags/": {
+            "get": {},
+            "post": {"parameters": [{"$ref": DRY_RUN}]},
+        },
+        "/api/v1/site/{site}/tags/{tag_slug}/": {
+            "parameters": [{"name": "dry_run", "in": "query"}],
+            "delete": {},
+        },
+        "/api/v1/site/{site}/{rest}/": {"post": {"parameters": [{"$ref": DRY_RUN}]}},
+        "/api/v1/site/{site}/media/": {"post": {}},
+    }
+}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "expected"),
+    [
+        ("POST", "/api/v1/site/a.example/tags/", True),
+        ("DELETE", "/api/v1/site/a.example/tags/docs/", True),
+        ("PATCH", "/api/v1/site/a.example/tags/docs/", False),
+        ("POST", "/api/v1/site/a.example/media/", False),
+        ("POST", "/api/v1/site/a.example/tags/x/y/", False),
+    ],
+)
+def test_offered_reads_the_operation_the_path_matches_most_closely(
+    method: str, path: str, expected: bool
+) -> None:
+    assert dryrun.offered(SPEC, method, path) is expected
+
+
+@pytest.mark.parametrize("spec", [None, {}, {"paths": []}, "not a spec"])
+def test_offered_is_false_without_a_readable_spec(spec: object) -> None:
+    assert dryrun.offered(spec, "POST", "/api/v1/site/a.example/tags/") is False

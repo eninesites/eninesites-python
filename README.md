@@ -163,9 +163,14 @@ it usable without reading its help:
   error reply that is not problem details), `not_json`, `not_available` (no REST endpoint) or
   `usage` (the command line itself was wrong; no help text is printed under `--json`).
   `errors` holds the server's per-field errors on a validation failure.
-- **`--dry-run` on every write verb** shows the request the verb would send and sends nothing:
-  `{"dry_run": true, "method": "DELETE", "path": "...", "body": ...}`. A dry run still sends the
-  verb's GETs, so it needs the server and a key. `login --with-token`, `logout` and `site
+- **`--dry-run` on every write verb** has the server check the write and save nothing: the
+  write is sent with `?dry_run=true`, the server runs it and rolls it back, and the result is
+  `{"dry_run": true, "method": "POST", "path": "...", "body": ..., "checked": true,
+  "answer": ...}`, where `answer` is what the real write would have answered. A write the
+  server would refuse fails as it would for real (exit 2). An upload, or a write the server's
+  API spec offers no dry run for, is not sent: the result shows the request with
+  `"checked": false` and a `reason`. A dry run sends the verb's GETs and reads the server's
+  spec, so it needs the server and a key. `login --with-token`, `logout` and `site
   select` show the config-file change instead (`WRITE` or `REMOVE`); `login` alone shows the
   client registration it would send (`POST /o/register/`) and opens no browser.
 - **`python -m eninesites describe --json`** lists every command at once: what to type, whether

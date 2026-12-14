@@ -164,7 +164,7 @@ def parser() -> argparse.ArgumentParser:
     p_attach.add_argument(
         "--dry-run",
         action="store_true",
-        help="Show what would be sent or written, and change nothing",
+        help="Have the server check the change, and save nothing (uploads are only shown)",
     )
     p_attach.set_defaults(func=_cmd_attach)
 
@@ -224,7 +224,7 @@ def parser() -> argparse.ArgumentParser:
     p_update.add_argument(
         "--dry-run",
         action="store_true",
-        help="Show what would be sent or written, and change nothing",
+        help="Have the server check the change, and save nothing (uploads are only shown)",
     )
     p_update.set_defaults(func=_cmd_update)
 
@@ -253,7 +253,7 @@ def parser() -> argparse.ArgumentParser:
     p_detach.add_argument(
         "--dry-run",
         action="store_true",
-        help="Show what would be sent or written, and change nothing",
+        help="Have the server check the change, and save nothing (uploads are only shown)",
     )
     p_detach.set_defaults(func=_cmd_detach)
 

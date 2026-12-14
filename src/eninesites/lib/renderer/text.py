@@ -49,15 +49,24 @@ def line(text: str) -> None:
 
 
 def planned(result: Mapping[str, Any]) -> None:
-    """A write verb's dry run: the request it would have sent, and that nothing was sent."""
+    """A write verb's dry run: the request, and what the server answered or why it did not."""
     query = result.get("query")
     target = result["path"] + (f"?{cell(query)}" if query else "")
     verb = "write" if result["method"] in ("WRITE", "REMOVE") else "send"
-    print(f"would {verb}: {result['method']} {target}")
+    label = "checked" if result.get("checked") else f"would {verb}"
+    print(f"{label}: {result['method']} {target}")
     if result.get("body") is not None:
         print(json.dumps(result["body"], indent=2, ensure_ascii=False))
     if result.get("form"):
         print(f"form: {cell(result['form'])}")
     if result.get("files"):
         print(f"files: {', '.join(result['files'])}")
+    if result.get("checked"):
+        if result.get("answer") is not None:
+            print("The server answered:")
+            print(json.dumps(result["answer"], indent=2, ensure_ascii=False))
+        print("Dry run: the server checked this and rolled it back; nothing was saved.")
+        return
+    if result.get("reason"):
+        print(f"Not checked by the server: {result['reason']}.")
     print("Dry run: nothing was sent or written.")
